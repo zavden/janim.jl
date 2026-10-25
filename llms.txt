@@ -563,8 +563,8 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 - examples/gallery/*.jl — 6 minimal classic scenes (few-shot).
 - examples/scenes/*.jl — 12 complete scenes (masks, Tex morphing, the full 2D
   stack, the full 3D stack, design A/B pairs, particles, multi-camera and
-  chase-camera views). Their on-screen prose is Spanish on purpose: it is the
-  content being taught, not code.
+  chase-camera views). Comments and on-screen prose are in English; original
+  Spanish versions are preserved alongside them as `*.es.jl`.
 - examples/demo/*.jl — 12 short demos of what the compositor, the cameras and
   the particle clouds do.
 - docs/src/ — the manual (Documenter; `docs/make.jl` builds it).

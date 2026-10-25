@@ -221,8 +221,10 @@ or for a `julia` run) to render on the CPU: lavapipe on Linux, WARP on Windows
 bin/janim render examples/demo/03_portals.jl -ql
 ```
 
-Each lesson explains itself in the comments at its top. The on-screen text
-of many examples, and the comments of the demos, are in Spanish.
+Each lesson explains itself in the comments at its top. Examples and demos
+use English comments and on-screen text. Their original Spanish versions
+are preserved alongside them as `*.es.jl` (for example,
+`examples/demo/03_portals.es.jl`).
 
 ## Documentation
 
@@ -231,6 +233,11 @@ of many examples, and the comments of the demos, are in Spanish.
   `julia --project=docs -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'`
   and then `julia --project=docs docs/make.jl`.
 - [`llms.txt`](llms.txt): the whole API in one file.
+
+English files retain the original filenames. Spanish originals use `.es`
+before the original extension: `.es.jl` or `.es.md`, including the platform
+notes in `history/2026-10/`. The existing [Spanish README](README.es.md)
+is preserved unchanged.
 
 ## Known limitations
 

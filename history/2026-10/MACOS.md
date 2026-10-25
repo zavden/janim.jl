@@ -1,129 +1,134 @@
-# Janim.jl en macOS (Apple Silicon) · sugerencias para el agente
+# Janim.jl on macOS (Apple Silicon) · suggestions for the agent
 
-Escrito el 2026-10-21 en la máquina Linux de desarrollo (RADV, Fedora), **sin
-probar nada en un Mac**. Son sugerencias, no instrucciones cerradas: cada punto
-dice qué espero, dónde mirar y cómo confirmarlo. Si una resulta falsa,
-corrígela aquí mismo y di que lo estaba.
+Written on 2026-10-21 on the Linux development machine (RADV, Fedora),
+**without testing anything on a Mac**. These are suggestions, not fixed
+instructions: each point says what I expect, where to look and how to
+confirm it. If anything proves false, correct it here and say that it was false.
 
-El repo hermano, Janim.py, tiene su propio `MACOS.md`. Las dos bibliotecas
-comparten los shaders WGSL y la versión mayor de wgpu-native (v24), así que lo
-que aprendas en una sirve para la otra. Si tienes los dos clones, lee también
-ese fichero.
+The sibling repo, Janim.py, has its own `MACOS.md`. Both libraries share
+WGSL shaders and the major version of wgpu-native (v24), so what you learn
+in one applies to the other. If you have both clones, read that file too.
 
-## Resultado · 2026-10-21, macOS 26.6.2, Apple M1, Julia 1.12.6 (juliaup)
+## Results · 2026-10-21, macOS 26.6.2, Apple M1, Julia 1.12.6 (juliaup)
 
-**El port está terminado.** Render a fichero, CLI con daemon y ventana en
-vivo con teclas y ratón, verificados por Alex el 2026-10-21 en este M1, en
-las dos bibliotecas; las siete primeras demos renderizadas a 1080p60 en las
-dos.
+**The port is complete.** File rendering, the CLI with its daemon, and
+the live window with keyboard and mouse were verified by Alex on
+2026-10-21 on this M1 in both libraries; the first seven demos were
+rendered at 1080p60 in both.
 
-Probado en el Mac, sección por sección. Lo previsto se cumplió casi entero;
-lo que resultó distinto está marcado.
+Tested on the Mac, section by section. Almost all expectations held;
+differences are marked.
 
-- **§1 · Preparar.** Confirmado. `brew install --cask font-dejavu` deja las
-  DejaVu en `~/Library/Fonts`; `Pkg.instantiate()` descarga el artefacto de
-  wgpu-native para `aarch64-apple-darwin` y el resto, y la precompilación
-  de Janim tarda unos 30 s. LaTeX y `dvisvgm` de MacTeX en
-  `/Library/TeX/texbin` llegan al daemon por el `PATH` sin más.
-- **§2 · Render a fichero.** Funciona sin tocar código. El adaptador es
-  «Apple M1 · integrated · metal», con `vendor` y `description` vacíos (slug
-  `apple`, versión `unknown`, y la cabecera `# driver:` lo dice así).
-  `JANIM_HEADLESS=1` da el error con la lista de adaptadores, como se
-  esperaba. Ni pánicos ni valores absurdos: el ABI de los bindings cuadra
-  en arm64, callbacks con `WGPUStringView` por valor incluidos. Vistos a
-  ojo y correctos: `c1_01/01`, `c1_03/04_latex`, `c2_03/03_camera_3d`,
-  `demo/03_portals`.
-- **§3 · Metal.** Nada se vio MAL en lo probado, y el §6 lo confirma de otra
-  manera: píxel a píxel igual que Python en las cinco demos.
-- **§4 · Daemon y CLI.** Confirmado: `daemon start` (2,4 s en caliente con
-  `nohup`), `render`, `frame`, `ping`, `status`, `check` (informa «yours»
-  con `lsof`), `preview` y `stop`. No probado: un daemon huérfano.
-- **§5 · La ventana en vivo.** Escrita y probada. `bindings.jl` gana la
-  `struct WGPUSurfaceSourceMetalLayer`; `window.jl` gana `_cocoa_metal_layer!`
-  y `_cocoa_sync_scale!`, con el runtime de Objective-C por `ccall`
-  (`/usr/lib/libobjc.A.dylib`) y `create_window` acepta `:cocoa`. Hubo que
-  hacer `dlopen` de QuartzCore (GLFW enlaza Cocoa y AppKit, no QuartzCore).
-  La superficie prefiere `BGRA8UnormSrgb` (se usa `BGRA8Unorm`), ofrece
-  Fifo y CopySrc. **Retina:** wgpu-native pone `drawableSize` al tamaño del
-  framebuffer (2560×1440 sobre 1280×720 puntos), y `contentsScale =
-  backingScaleFactor` (2.0) se pone al crear y al reconfigurar, como hace
-  GLFW con sus surfaces de Vulkan; en Janim.py, con la misma capa, se midió
-  que cada píxel del frame ocupa exactamente un bloque 2×2 del swapchain.
-  Dos sesiones de 3 s seguidas (~27 fps) abren y cierran limpias; el
-  drenaje de foco de Wayland no estorba (sin agotar el tope); el playhead
-  con `@async` va bien en el hilo 1. Desde el daemon, dos previews seguidas
-  en el mismo daemon: la ventana se abre desde el proceso con `nohup`,
-  reproduce los 420 frames y cierra con Esc («OK preview closed»). **Teclas
-  y ratón:** probados a mano por Alex, incluido el movimiento de cámara:
-  funcionan. Sin probar: el cierre por Ctrl-C en el cliente del daemon.
-- **§6 · Julia contra Python.** Hecho. Cuatro demos idénticas byte a byte a
-  la primera; `11_chase_camera` difería en los 220 frames y la causa estaba
-  en Python: fusiona mallas consecutivas en un solo `draw_indexed` y en
-  Metal la interpolación del color iluminado depende de la llamada que lleva
-  el triángulo. Arreglado en Janim.py (una llamada por malla en Metal, como
-  aquí); Janim.jl no necesitó cambios. Con eso, las cinco demos coinciden
-  (140, 140, 180, 141 y 220 frames). Los detalles están en el `MACOS.md` de
-  Janim.py, §7.
-- **Lo que resultó falso:** el pánico, el ABI y las tres causas sugeridas
-  para una discrepancia (fuentes, libm, numpy) no fueron el problema.
-- **Lo que no cambió:** `glfw.jl`, `context.jl`, `live.jl`, `bin/janim`.
+- **§1 · Prepare.** Confirmed. `brew install --cask font-dejavu` puts
+  DejaVu fonts in `~/Library/Fonts`; `Pkg.instantiate()` downloads
+  wgpu-native's `aarch64-apple-darwin` artifact and the rest, and
+  Janim precompilation takes about 30 s. MacTeX's LaTeX and `dvisvgm`
+  in `/Library/TeX/texbin` reach the daemon directly through `PATH`.
+- **§2 · File rendering.** Works without code changes. The adapter is
+  “Apple M1 · integrated · metal”, with empty `vendor` and
+  `description` (slug `apple`, version `unknown`, as reported in the
+  `# driver:` header). `JANIM_HEADLESS=1` gives the error listing
+  adapters, as expected. No panics or absurd values: the bindings'
+  ABI matches arm64, including callbacks taking `WGPUStringView` by
+  value. Visually inspected and correct: `c1_01/01`, `c1_03/04_latex`,
+  `c2_03/03_camera_3d`, `demo/03_portals`.
+- **§3 · Metal.** Nothing looked WRONG in the tests, and §6 confirms
+  it another way: pixel-for-pixel matches with Python in all five demos.
+- **§4 · Daemon and CLI.** Confirmed: `daemon start` (2.4 s when warm
+  with `nohup`), `render`, `frame`, `ping`, `status`, `check`
+  (reports “yours” with `lsof`), `preview` and `stop`.
+  Not tested: an orphan daemon.
+- **§5 · The live window.** Implemented and tested. `bindings.jl` gains
+  `struct WGPUSurfaceSourceMetalLayer`; `window.jl` gains
+  `_cocoa_metal_layer!` and `_cocoa_sync_scale!`, using the Objective-C
+  runtime through `ccall` (`/usr/lib/libobjc.A.dylib`), and
+  `create_window` accepts `:cocoa`. QuartzCore required `dlopen`
+  (GLFW links Cocoa and AppKit, not QuartzCore). The surface prefers
+  `BGRA8UnormSrgb` (`BGRA8Unorm` is used), and offers Fifo and
+  CopySrc. **Retina:** wgpu-native sets `drawableSize` to the
+  framebuffer size (2560×1440 over 1280×720 points), and
+  `contentsScale = backingScaleFactor` (2.0) is set on creation and
+  reconfiguration, as GLFW does with Vulkan surfaces; in Janim.py,
+  using the same layer, each frame pixel was measured to occupy
+  exactly one 2×2 swapchain block. Two consecutive 3 s sessions
+  (~27 fps) open and close cleanly; Wayland's focus drain does not
+  interfere (no timeout); the `@async` playhead works on thread 1.
+  From the daemon, two consecutive previews in the same daemon:
+  the window opens from the `nohup` process, plays all 420 frames
+  and closes with Esc (“OK preview closed”). **Keyboard and mouse:**
+  tested manually by Alex, including camera movement: they work.
+  Untested: closing via Ctrl-C in the daemon client.
+- **§6 · Julia versus Python.** Done. Four demos matched byte for byte
+  immediately; `11_chase_camera` differed in all 220 frames, and
+  the cause was in Python: it merges consecutive meshes into one
+  `draw_indexed`, and on Metal the interpolation of lit color depends
+  on the call containing the triangle. Fixed in Janim.py (one call per
+  mesh on Metal, as here); Janim.jl needed no changes. With that,
+  all five demos match (140, 140, 180, 141 and 220 frames).
+  Details are in Janim.py's `MACOS.md`, §7.
+- **What proved false:** the panic, ABI and three suggested causes of
+  discrepancies (fonts, libm, numpy) were not the problem.
+- **Unchanged:** `glfw.jl`, `context.jl`, `live.jl`, `bin/janim`.
 
-## Resultado · 2026-10-22, revisión tras el port a Windows (macOS 26.6.2, Apple M1, Julia 1.12.6)
+## Results · 2026-10-22, review after the Windows port (macOS 26.6.2, Apple M1, Julia 1.12.6)
 
-**Nada cambió en el Mac.** Revisado con un clon limpio de `main` (`a17ef2e`)
-frente al último `main` anterior al port a Windows (`0c63cf3`), con el guion
-del `LINUX.md`, en esta sesión:
+**Nothing changed on the Mac.** Checked with a clean `main` clone
+(`a17ef2e`) against the last `main` before the Windows port (`0c63cf3`),
+following `LINUX.md` in this session:
 
-- **Instalación desde cero**: `Pkg.instantiate()` y la precompilación de
-  Janim con el `include_dependency` nuevo (30 s); `gpu_info()` dice «Apple
-  M1 · metal · integrated»; el render frío de `c1_01/01_how_janim_works.jl`
-  desde `julia --project=.` sale.
-- **Frames antes y después, byte a byte** (`tapf.jl` del §6, 640×360 a
-  10 fps): `01_multicam` (140), `03_portals` (140), `04_lorenz_glow` (180),
-  `06_broadcast` (198, la del CRT con el `select`), `07_text_mask` (141) y
-  `11_chase_camera` (220) dan la misma lista de hashes con los dos checkouts.
-  Las cinco de referencia siguen idénticas entre Julia y Python.
-- **CLI y daemon**, la pasada entera del `LINUX.md` §4 salvo `-p` y la
-  ventana desde la CLI (abren algo que solo Alex cierra): `daemon start`
-  (`nohup`), `ping`, `status`, `render -qs`, `-o` relativa con `--out_dir`
-  (se unen), `-o` absoluta con `--out_dir` (el WARN de `_is_abs`, y gana la
-  absoluta), `frame … --out_dir`, `-s --to 40 --no-tui`, la dirección
-  `fichero.jl:construct`, `-j 2` (140 frames, 2 procesos; el mismo contenido
-  que el render de un proceso, a 45 dB de PSNR por la codificación por
-  segmentos, exactamente igual que en Python), `-t` (ProRes 4444,
-  `yuva444p12le`), `states`, y `check`/`finish` con un daemon huérfano
-  arrancado a mano en el puerto 7400: `check` lo lista como «orphan …
-  listening» y sale 1, `finish` lo cierra («closed 1 orphan daemon(s)») y
-  respeta el tuyo, y `daemon stop` no deja procesos.
-- **Ventana en vivo** en proceso (`setup_live` más dos sesiones de
-  `live(…; max_seconds = 3.0)`): Cocoa, `CAMetalLayer`, `contentsScale`
-  2.0, `drawableSize` 2560×1440 sobre 1280×720 puntos, 82 presentaciones
-  por sesión, sin reconfiguraciones, cierra limpia. `JANIM_HEADLESS=1`
-  sigue dando el error con la lista de adaptadores.
-- **Las 12 demos a 1080p60** (`bin/janim render … -qh --only-cli` con el
-  daemon), una cada vez: 11 salen; `12_motion_blur` falla por la fuente
-  «Fredoka Expanded», como en Windows. Las de `01` a `07` son idénticas
-  fotograma a fotograma a las renderizadas el 2026-10-21, antes del port a
-  Windows.
+- **Installation from scratch**: `Pkg.instantiate()` and Janim
+  precompilation with the new `include_dependency` (30 s);
+  `gpu_info()` reports “Apple M1 · metal · integrated”; cold rendering
+  of `c1_01/01_how_janim_works.jl` from `julia --project=.` works.
+- **Frames before and after, byte for byte** (`tapf.jl` from §6,
+  640×360 at 10 fps): `01_multicam` (140), `03_portals` (140),
+  `04_lorenz_glow` (180), `06_broadcast` (198, CRT with `select`),
+  `07_text_mask` (141) and `11_chase_camera` (220) give the same
+  hash lists in both checkouts. The five reference demos still match
+  between Julia and Python.
+- **CLI and daemon**, the full `LINUX.md` §4 pass except `-p` and
+  the CLI window (they open something only Alex closes):
+  `daemon start` (`nohup`), `ping`, `status`, `render -qs`,
+  relative `-o` with `--out_dir` (joined), absolute `-o` with
+  `--out_dir` (`_is_abs` WARN, absolute wins),
+  `frame … --out_dir`, `-s --to 40 --no-tui`, the
+  `file.jl:construct` address, `-j 2` (140 frames, 2 processes;
+  same content as the single-process render, at 45 dB PSNR due to
+  segment encoding, exactly as in Python), `-t` (ProRes 4444,
+  `yuva444p12le`), `states`, and `check`/`finish` with an orphan
+  daemon manually started on port 7400: `check` lists it as
+  “orphan … listening” and exits 1; `finish` closes it
+  (“closed 1 orphan daemon(s)”) while preserving yours, and
+  `daemon stop` leaves no processes.
+- **Live window** in-process (`setup_live` plus two sessions of
+  `live(…; max_seconds = 3.0)`): Cocoa, `CAMetalLayer`,
+  `contentsScale` 2.0, `drawableSize` 2560×1440 over 1280×720
+  points, 82 presentations per session, no reconfigurations, closes
+  cleanly. `JANIM_HEADLESS=1` still gives the error listing adapters.
+- **All 12 demos at 1080p60** (`bin/janim render … -qh --only-cli`
+  with the daemon), one at a time: 11 succeed; `12_motion_blur`
+  fails because of “Fredoka Expanded”, as on Windows. Demos
+  `01` through `07` match frame for frame with those rendered
+  on 2026-10-21, before the Windows port.
 
-**Julia contra Python en los mp4 a 1080p60** (decodificados y comparados
-fotograma a fotograma): `01`, `03`, `04`, `07` y `10` idénticos.
-`11_chase_camera` difiere en 28 fotogramas (972–1000, a 54–58 dB) con
-fotogramas crudos idénticos: el arnés a 1920×1080/60 da 1320 hashes iguales,
-y `frame 972` y `frame 990` por las dos CLIs dan los mismos píxeles. La causa
-es el codificador: Janim.jl escribe con el ffmpeg de FFMPEG_jll (x264 core
-164) y Janim.py con el del `PATH` (Homebrew ffmpeg 9.0.1, x264 core 165).
-Para comparar las dos bibliotecas valen los arneses, no los mp4. `02`, `05`,
-`06`, `08` y `09` difieren en todos los fotogramas, como en Linux: en `08` y
-`09` el texto del demo nombra el lenguaje; en `02`, `05` y `06` lo visible a
-ojo es el espaciado del `Tex` (Janim.jl separa los glifos; Python los compone
-con el kerning de LaTeX). Si no es intencionado, es cosa de `Tex` en Janim.jl,
-no del port.
+**Julia versus Python in 1080p60 mp4s** (decoded and compared frame by
+frame): `01`, `03`, `04`, `07` and `10` are identical.
+`11_chase_camera` differs in 28 frames (972–1000, at 54–58 dB) despite
+identical raw frames: the harness at 1920×1080/60 gives 1320 equal
+hashes, and `frame 972` and `frame 990` through both CLIs give the
+same pixels. The cause is the encoder: Janim.jl writes with FFMPEG_jll's
+ffmpeg (x264 core 164), and Janim.py with the one on `PATH` (Homebrew
+ffmpeg 9.0.1, x264 core 165). Use the harnesses to compare the libraries,
+not mp4s. `02`, `05`, `06`, `08` and `09` differ in every frame,
+as on Linux: in `08` and `09`, demo text names the language; in
+`02`, `05` and `06`, the visible difference is `Tex` spacing
+(Janim.jl separates glyphs; Python composes them with LaTeX kerning).
+If unintended, this belongs to Janim.jl's `Tex`, not the port.
 
-**Tiempos a 1080p60**, reloj del proceso `bin/janim render` entero, un
-render cada vez (Julia a través del daemon caliente, con los ajustes de cada
-fichero); los de Windows son los del `LINUX.md`, §5 (Ryzen 7 9700X, Radeon
-RX 9070 XT, DX12, Julia en frío con el lanzador):
+**1080p60 timings**, wall-clock time for the whole `bin/janim render`
+process, one render at a time (Julia through the warm daemon, with
+each file's settings); Windows figures are from `LINUX.md`, §5
+(Ryzen 7 9700X, Radeon RX 9070 XT, DX12, cold Julia with the launcher):
 
 | demo | frames | Mac Julia | Mac Python | Windows Julia | Windows Python |
 |---|---:|---:|---:|---:|---:|
@@ -138,219 +143,222 @@ RX 9070 XT, DX12, Julia en frío con el lanzador):
 | 09_reflection | 768 | 58 s | 59 s | 11 s | 6 s |
 | 10_motion_blur | 540 | 6 s | 10 s | 9 s | 4 s |
 | 11_chase_camera | 1320 | 15 s | 24 s | 15 s | 12 s |
-| 12_motion_blur | — | falla | falla | falla | falla |
-| total 01–11 | 10 242 | 492 s | 547 s | 138 s | 180 s |
+| 12_motion_blur | — | fails | fails | fails | fails |
+| total 01–11 | 10,242 | 492 s | 547 s | 138 s | 180 s |
 
-En las demos pesadas de GPU (`02`, `04`, `05`, `08`, `09`) Julia y Python
-tardan lo mismo en el M1: el límite es la GPU integrada, de 5 a 10 veces más
-lenta que la RX 9070 XT.
+In GPU-heavy demos (`02`, `04`, `05`, `08`, `09`), Julia and Python
+take the same time on the M1: the bottleneck is the integrated GPU,
+5 to 10 times slower than the RX 9070 XT.
 
-## 0 · Reglas de trabajo
+## 0 · Working rules
 
-- **El objetivo** es que en un M1 funcionen: el render a fichero, la CLI
-  `bin/janim` con su daemon y la ventana en vivo.
-- **Linux no puede cambiar.** Todo lo específico de macOS va dentro de
-  `Sys.isapple()`, y en Linux el código que corre y los frames que salen
-  deben ser los mismos que hoy. Al volver a la máquina Linux, se repite allí
-  la comparación de frames contra la versión anterior.
-- **No hay frames de referencia en el repo.** En Metal muchos bordes cambiarán
-  un píxel respecto a Linux, así que una diferencia de bytes no es un fallo.
-  Lo que hay que buscar es que algo se vea MAL. Las escenas se miran; un exit 0
-  no dice nada de lo que hay en pantalla.
-- **Commits solo con permiso de Alex, y nunca push.** Un commit por arreglo,
-  en español, que explique el porqué. Ninguna dependencia nueva sin preguntar.
-  Solo texto y SVG en git.
-- **El orden que sugiero:**
-  1. Instalar.
-  2. Renderizar a fichero una escena simple.
-  3. Probar fórmulas, capas y 3D.
-  4. Probar la CLI y el daemon.
-  5. Dejar la ventana en vivo para el final: es lo único que falta escribir.
+- **The goal** is to make file rendering, the `bin/janim` CLI with
+  its daemon, and the live window work on an M1.
+- **Linux must not change.** Everything specific to macOS goes inside
+  `Sys.isapple()`; on Linux, executed code and resulting frames must
+  remain the same as today. Back on the Linux machine, repeat the
+  frame comparison against the previous version.
+- **There are no reference frames in the repo.** On Metal, many edges
+  will shift by one pixel compared with Linux, so a byte difference
+  is not a bug. Look for things that look WRONG. Inspect the scenes;
+  exit 0 says nothing about what is on screen.
+- **Commits only with Alex's permission, and never push.** One commit
+  per fix, in Spanish, explaining why. No new dependency without asking.
+  Only text and SVG in git.
+- **Suggested order:**
+  1. Install.
+  2. Render a simple scene to a file.
+  3. Test formulas, layers and 3D.
+  4. Test the CLI and daemon.
+  5. Leave the live window until last: it is all that remains to implement.
 
-## 1 · Preparar el Mac
+## 1 · Prepare the Mac
 
-- **macOS 14 o posterior.** Janim.py lo exige por su wheel de numpy; Julia no.
-- **Julia 1.12 con juliaup**, nativo arm64. El `Manifest.toml` se generó con
-  la 1.12.6.
-- **Fuentes:** `brew install --cask font-dejavu`. Los ejemplos piden DejaVu
-  Sans, y una familia o un peso que falta es un ERROR a propósito, no un
-  sustituto silencioso. Algunas demos piden otras fuentes, como
-  «Fredoka Expanded»; espera un error con nombre si no están instaladas.
-- **LaTeX, opcional, solo para `Tex(…; via = :latex)`:** MacTeX o BasicTeX,
-  más `dvisvgm`. Los dos quedan en `/Library/TeX/texbin`. Comprueba que esa
-  carpeta está en el `PATH` del proceso, incluido el del daemon, y no solo en
-  el de la terminal.
-- **ffmpeg, Typst, FreeType, GLFW y wgpu-native** vienen como artefactos de
-  Julia, con versión para `aarch64-apple-darwin`. No hace falta Homebrew para
-  ellos.
+- **macOS 14 or later.** Janim.py requires it for its numpy wheel; Julia does not.
+- **Julia 1.12 through juliaup**, native arm64. `Manifest.toml` was
+  generated with 1.12.6.
+- **Fonts:** `brew install --cask font-dejavu`. Examples require
+  DejaVu Sans; a missing family or weight deliberately causes an ERROR,
+  with no silent substitution. Some demos need other fonts, such as
+  “Fredoka Expanded”; expect a named error if they are not installed.
+- **LaTeX, optional, only for `Tex(…; via = :latex)`:** MacTeX or
+  BasicTeX, plus `dvisvgm`. Both go in `/Library/TeX/texbin`.
+  Check that directory is on the process's `PATH`, including the
+  daemon's, not just the terminal's.
+- **ffmpeg, Typst, FreeType, GLFW and wgpu-native** come as Julia
+  artifacts with `aarch64-apple-darwin` versions. Homebrew is not
+  needed for them.
 
-## 2 · Instalar y renderizar a fichero (debería funcionar ya)
+## 2 · Install and render to a file (should already work)
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. examples/tutorial/c1_01_basics/01_how_janim_works.jl
 ```
 
-Lo que el código ya resuelve para macOS:
+What the code already handles for macOS:
 
-- **El backend.** `src/backend/wgpu/context.jl:242`, `_instance_backends()`,
-  elige Metal en macOS, DX12 en Windows y Vulkan en Linux.
-- **La librería nativa.** `Artifacts.toml` trae wgpu-native v24.0.0.1 para
-  macOS aarch64, y `src/backend/wgpu/bindings.jl:16-17` abre
-  `libwgpu_native.dylib`. Se descarga con `Pkg.instantiate()` y se abre la
-  primera vez que se usa.
-- **La plataforma de GLFW.** `src/backend/glfw.jl:186` solo decide «no hay
-  pantalla» en Linux, y `glfw.jl:250` ya traduce Cocoa a `:cocoa`.
-- **La CLI.** `bin/janim` ya pasó una vez por este M1 con el bash 3.2 de
-  Apple. Usa:
-  - `readlink -f` (`:270`), que necesita macOS 12.3 o posterior;
-  - `open` en vez de `xdg-open` (`:301-316`);
-  - `nohup` cuando no hay `setsid` (`:336-350`);
-  - `lsof` cuando no hay `ss` (`:405-422`).
+- **Backend.** `src/backend/wgpu/context.jl:242`,
+  `_instance_backends()`, selects Metal on macOS, DX12 on Windows
+  and Vulkan on Linux.
+- **Native library.** `Artifacts.toml` includes wgpu-native
+  v24.0.0.1 for macOS aarch64, and
+  `src/backend/wgpu/bindings.jl:16-17` opens
+  `libwgpu_native.dylib`. It downloads with `Pkg.instantiate()`
+  and opens on first use.
+- **GLFW platform.** `src/backend/glfw.jl:186` only decides
+  “no display” on Linux, and `glfw.jl:250` already maps Cocoa to `:cocoa`.
+- **CLI.** `bin/janim` has already run on this M1 with Apple's bash 3.2.
+  It uses:
+  - `readlink -f` (`:270`), requiring macOS 12.3 or later;
+  - `open` instead of `xdg-open` (`:301-316`);
+  - `nohup` when `setsid` is absent (`:336-350`);
+  - `lsof` when `ss` is absent (`:405-422`).
 
-Lo que espero que falle, por orden de probabilidad:
+Expected failures, in order of likelihood:
 
-1. **`JANIM_HEADLESS=1` no funciona en macOS.** Pide el adaptador de CPU de
-   Mesa (lavapipe), que en macOS no existe. Sin esa variable se elige la GPU
-   integrada del M1: `_choose_adapter` en `context.jl`, debajo de la línea
-   280. El error con la lista de adaptadores es el comportamiento correcto.
-2. **Un pánico de wgpu-native ABORTA el proceso de Julia** sin stacktrace de
-   Julia.
-   - Las funciones de wgpu-native que abortan quedaron fuera de los bindings,
-     pero Metal tiene aserciones propias que en Vulkan nunca saltaron.
-   - Si Julia muere en seco, repite con `JANIM_WGPU_LOG=info` (o `debug`) y
-     mira la última llamada.
-3. **El ABI de los bindings.** `bindings.jl` se generó midiendo el ABI de C
-   en Linux x86_64.
-   - macOS arm64 también es LP64, así que espero que todo cuadre.
-   - Si salen errores absurdos (campos con basura, estados imposibles),
-     compila un C mínimo con el `wgpu.h` del artefacto
-     (`~/.julia/artifacts/<hash>/include`) e imprime
-     `sizeof`/`offsetof` de las estructuras sospechosas.
-   - Los callbacks reciben `WGPUStringView` por valor: en arm64 eso va en
-     registros. Si un callback lee basura, sospecha esto.
-4. **El slug del driver** (hacia `context.jl:572`) solo da nombre a la
-   cabecera `# driver:`. Que un nombre nuevo de Metal no rompa nada al
-   renderizar.
+1. **`JANIM_HEADLESS=1` does not work on macOS.** It requests Mesa's
+   CPU adapter (lavapipe), absent on macOS. Without that variable,
+   the M1's integrated GPU is selected: `_choose_adapter` in
+   `context.jl`, below line 280. The error listing adapters is correct.
+2. **A wgpu-native panic ABORTS the Julia process** without a Julia stacktrace.
+   - Aborting wgpu-native functions were excluded from the bindings,
+     but Metal has its own assertions that never fired on Vulkan.
+   - If Julia dies abruptly, repeat with `JANIM_WGPU_LOG=info`
+     (or `debug`) and inspect the last call.
+3. **The bindings' ABI.** `bindings.jl` was generated by measuring
+   the C ABI on Linux x86_64.
+   - macOS arm64 is also LP64, so everything should match.
+   - If errors are absurd (garbage fields, impossible states), compile
+     minimal C with the artifact's `wgpu.h`
+     (`~/.julia/artifacts/<hash>/include`) and print
+     `sizeof`/`offsetof` for suspicious structs.
+   - Callbacks receive `WGPUStringView` by value: on arm64 this
+     travels in registers. Suspect this if a callback reads garbage.
+4. **The driver slug** (around `context.jl:572`) only names the
+   `# driver:` header. Make sure a new Metal name breaks nothing
+   during rendering.
 
-Cuando el primer mp4 salga bien, prueba en este orden:
+Once the first mp4 looks right, test in this order:
 
-- **Fórmulas:** `examples/tutorial/c1_03_groups_and_text/06_tex_transformations.jl`,
-  y con LaTeX `…/04_latex.jl`.
-- **Capas y efectos:** `examples/gallery/06_effects.jl` y
+- **Formulas:** `examples/tutorial/c1_03_groups_and_text/06_tex_transformations.jl`,
+  and with LaTeX, `…/04_latex.jl`.
+- **Layers and effects:** `examples/gallery/06_effects.jl` and
   `examples/demo/03_portals.jl`.
-- **3D:** `examples/tutorial/c2_03_camera/03_camera_3d.jl` y
+- **3D:** `examples/tutorial/c2_03_camera/03_camera_3d.jl` and
   `examples/demo/07_text_mask.jl`.
-- **Partículas y Bloom:** `examples/demo/04_lorenz_glow.jl`. Su pie usa
-  `motion_blur = 4`, que el motor rechaza en todas las plataformas: quítalo
-  para probar, o usa la escena desde el arnés del §6.
+- **Particles and Bloom:** `examples/demo/04_lorenz_glow.jl`.
+  Its entry point uses `motion_blur = 4`, rejected on all platforms:
+  remove it for testing, or use the scene through §6's harness.
 
-Mira el centro de cada Transform, el primer frame y el último:
+Inspect each Transform's midpoint, the first frame and the last:
 
 ```bash
 ffmpeg -i x.mp4 -vf "select='eq(n,K)'" -vframes 1 fK.png
 ```
 
-## 3 · Qué puede verse MAL en Metal (y no solo distinto)
+## 3 · What may look WRONG on Metal (not just different)
 
-- **Rellenos con agujeros o que desaparecen.** El relleno es
-  stencil-then-cover (`shaders/stencil.wgsl` y `cover.wgsl`).
-  - La curva se recorta con `sample_mask` bajo MSAA ×4.
-  - La pasada de cobertura usa un sesgo de profundidad
-    (`depthBiasSlopeScale = 1`), y la semántica del sesgo cambia entre APIs.
-- **Bordes rectos con muescas o triángulos sueltos.** Los triángulos finos del
-  relleno se descartan con un umbral en píxeles de ventana
-  (`shaders/inserts/thin_triangle.wgsl`, τ = 2⁻⁹). Se midió en RADV y en
-  lavapipe, no en Metal.
-- **Trazos de grosor raro:** los `smoothstep` de `shaders/stroke.wgsl`.
-- **Capas con el color lavado o cambiado:** el compositor trabaja en luz
-  lineal sobre texturas `rgba16float`, y las conversiones sRGB están en
+- **Fills with holes or disappearing fills.** Filling uses
+  stencil-then-cover (`shaders/stencil.wgsl` and `cover.wgsl`).
+  - The curve is clipped with `sample_mask` under MSAA ×4.
+  - The cover pass uses depth bias (`depthBiasSlopeScale = 1`),
+    whose semantics differ between APIs.
+- **Notched straight edges or stray triangles.** Thin fill triangles
+  are discarded using a window-pixel threshold
+  (`shaders/inserts/thin_triangle.wgsl`, τ = 2⁻⁹).
+  It was measured on RADV and lavapipe, not Metal.
+- **Odd stroke widths:** the `smoothstep` calls in `shaders/stroke.wgsl`.
+- **Washed-out or changed layer colors:** the compositor works in
+  linear light on `rgba16float` textures; sRGB conversions live in
   `shaders/inserts/srgb.wgsl`.
-- **Precisión:** naga traduce el WGSL a MSL, y las funciones trascendentes de
-  Metal (`pow`, `exp`, `sin`) pueden no dar los mismos bits que Vulkan.
-- **Lo que no debería cambiar:** la geometría se calcula en la CPU con
-  aritmética de Julia, sin la libm del sistema. Si difiere en el último bit,
-  sospecha un `muladd`: el M1 siempre tiene FMA, y LLVM puede fusionar
-  distinto según la arquitectura.
+- **Precision:** naga translates WGSL to MSL, and Metal's
+  transcendental functions (`pow`, `exp`, `sin`) may not produce
+  the same bits as Vulkan.
+- **What should not change:** geometry is computed on the CPU with
+  Julia arithmetic, without system libm. If the last bit differs,
+  suspect `muladd`: the M1 always has FMA, and LLVM may fuse
+  differently across architectures.
 
-## 4 · El daemon y la CLI
+## 4 · The daemon and CLI
 
 ```bash
 bin/janim daemon start
-bin/janim render examples/demo/03_portals.jl -ql -p     # -p abre con `open`
+bin/janim render examples/demo/03_portals.jl -ql -p     # -p opens with open
 bin/janim frame examples/demo/03_portals.jl 60 f.png -ql
 bin/janim ping
 bin/janim daemon stop
 ```
 
-- **El arranque deja su log** en `~/.cache/janim/daemon.log`. Si el daemon
-  muere al arrancar, la CLI imprime el final del log.
-- **El daemon escucha en `127.0.0.1:7318`.** `JANIM_PORT` lo cambia.
-- **`bin/janim check`** usa `ps` y `lsof`. Compruébalo con un daemon vivo y
-  con uno huérfano.
+- **Startup logs** go to `~/.cache/janim/daemon.log`. If the daemon
+  dies on startup, the CLI prints the log's tail.
+- **The daemon listens on `127.0.0.1:7318`.** `JANIM_PORT` changes it.
+- **`bin/janim check`** uses `ps` and `lsof`. Check it with a live
+  daemon and an orphan.
 
-## 5 · La ventana en vivo: lo que falta escribir
+## 5 · The live window: what remains to implement
 
-Hoy `src/backend/wgpu/window.jl:105-116` solo crea la superficie para Wayland
-y X11. En macOS da el error «the preview surface on the cocoa platform is not
-supported». Los pasos que sugiero:
+Currently `src/backend/wgpu/window.jl:105-116` creates surfaces only
+for Wayland and X11. On macOS it reports “the preview surface on the
+cocoa platform is not supported”. Suggested steps:
 
-1. **La estructura C.** `bindings.jl` ya tiene la constante
-   `WGPUSType_SurfaceSourceMetalLayer` (línea 367), pero no la estructura.
-   Añádela junto a `WGPUSurfaceSourceXlibWindow` (línea ~943), con la misma
-   forma:
+1. **The C struct.** `bindings.jl` already has
+   `WGPUSType_SurfaceSourceMetalLayer` (line 367), but not the struct.
+   Add it beside `WGPUSurfaceSourceXlibWindow` (around line 943),
+   with the same layout:
    `struct WGPUSurfaceSourceMetalLayer; chain::WGPUChainedStruct; layer::Ptr{Cvoid}; end`.
-2. **La CAMetalLayer**, con el runtime de Objective-C por `ccall`. Es la
-   receta del ejemplo de wgpu-native:
-   - `ns_window = glfwGetCocoaWindow(handle)` (de `GLFW_jll.libglfw`);
+2. **The CAMetalLayer**, using the Objective-C runtime through
+   `ccall`. This is the wgpu-native example's recipe:
+   - `ns_window = glfwGetCocoaWindow(handle)` (from `GLFW_jll.libglfw`);
    - `view = [ns_window contentView]`;
    - `layer = [CAMetalLayer layer]`;
-   - `[view setWantsLayer:YES]` y `[view setLayer:layer]`.
+   - `[view setWantsLayer:YES]` and `[view setLayer:layer]`.
 
-   En Julia: `ccall((:objc_getClass, "libobjc"), …)`, `sel_registerName` y
-   `objc_msgSend`, con la firma de cada mensaje. En arm64 no hay variantes
-   `_fpret`/`_stret`. Antes de pedir `CAMetalLayer`, carga QuartzCore con
+   In Julia: `ccall((:objc_getClass, "libobjc"), …)`,
+   `sel_registerName` and `objc_msgSend` with each message's signature.
+   On arm64 there are no `_fpret`/`_stret` variants. Before requesting
+   `CAMetalLayer`, load QuartzCore with
    `Libdl.dlopen("/System/Library/Frameworks/QuartzCore.framework/QuartzCore")`,
-   o la clase no existirá. La referencia en Python es la rama `darwin` de
-   `get_surface_id_from_info` en `wgpu/backends/wgpu_native/_helpers.py`
-   (wgpu-py 0.21.0).
-3. **Retina.** El presentador ya se configura con `_framebuffer_size` (píxeles
-   físicos, `window.jl:229`, `:381`, `:400`): en Retina es el doble que la
-   ventana. Pon también `[layer setContentsScale: [ns_window backingScaleFactor]]`,
-   o la imagen saldrá borrosa o en un cuarto de la ventana. En la era OpenGL,
-   este error dio una ventana negra en este mismo M1.
-4. **El formato y el modo.** `window.jl:164-191` lee las capacidades de la
-   superficie: en Metal el formato preferido será `bgra8unorm`, que ya se
-   maneja, y el modo Fifo existe.
-5. **El hilo principal.** Cocoa exige que ventanas y eventos vivan en el hilo
-   principal.
-   - La preview avanza con `@async` (`src/interactive/live.jl:273`), que corre
-     en el hilo 1 y debería valer.
-   - Los `Threads.@spawn` del codificador (`backend/video_impl.jl`,
-     `wgpu/pipeline.jl:136`) no tocan GLFW.
-   - Si la ventana se congela o el proceso muere al abrirla, mira primero si
-     alguna llamada a GLFW ocurre fuera del hilo 1.
-6. **El parche de Wayland.** `close_context` (`glfw.jl:63-160`) esconde la
-   ventana y bombea eventos antes de destruirla, para el temporizador de
-   repetición de teclas de GLFW en Wayland. Si en macOS estorba (retrasos al
-   cerrar, eventos raros), limítalo a Linux.
-7. **El ratón en Retina.** El cursor llega en coordenadas lógicas y el
-   framebuffer está en físicas. Si orbitar o arrastrar va al doble o a la
-   mitad de velocidad, la mezcla está en `src/interactive/controls.jl`.
-8. **Preview desde el daemon.** El daemon arranca con `nohup` y abre la
-   ventana desde su proceso. Si `bin/janim preview x.jl` falla pero
-   `julia --project=. -e 'using Janim; live("x.jl")'` funciona, la causa es el
-   proceso en segundo plano. Prueba a arrancar el daemon en primer plano para
-   aislarlo.
+   or the class will not exist. The Python reference is the `darwin`
+   branch of `get_surface_id_from_info` in
+   `wgpu/backends/wgpu_native/_helpers.py` (wgpu-py 0.21.0).
+3. **Retina.** The presenter already uses `_framebuffer_size`
+   (physical pixels, `window.jl:229`, `:381`, `:400`): twice the
+   window size on Retina. Also set
+   `[layer setContentsScale: [ns_window backingScaleFactor]]`,
+   or the image will be blurry or occupy a quarter of the window.
+   In the OpenGL era, this error produced a black window on this M1.
+4. **Format and mode.** `window.jl:164-191` reads surface
+   capabilities: Metal's preferred format will be `bgra8unorm`,
+   already handled, and Fifo mode exists.
+5. **The main thread.** Cocoa requires windows and events on the main thread.
+   - Preview advances with `@async` (`src/interactive/live.jl:273`),
+     running on thread 1, which should work.
+   - Encoder `Threads.@spawn` calls (`backend/video_impl.jl`,
+     `wgpu/pipeline.jl:136`) do not touch GLFW.
+   - If the window freezes or the process dies when opening it,
+     first check for GLFW calls outside thread 1.
+6. **The Wayland patch.** `close_context` (`glfw.jl:63-160`)
+   hides the window and pumps events before destroying it, for
+   GLFW's key-repeat timer on Wayland. If it interferes on macOS
+   (close delays, odd events), restrict it to Linux.
+7. **The mouse on Retina.** Cursor coordinates are logical; the
+   framebuffer uses physical pixels. If orbiting or dragging runs
+   at double or half speed, the mix is in `src/interactive/controls.jl`.
+8. **Preview from the daemon.** The daemon starts with `nohup` and
+   opens the window from its process. If `bin/janim preview x.jl`
+   fails but `julia --project=. -e 'using Janim; live("x.jl")'` works,
+   the background process is the cause. Start the daemon in the
+   foreground to isolate it.
 
-Prueba con `bin/janim examples/demo/03_portals.jl`: teclas (espacio, `,`/`.`,
-←/→, `[`/`]`, Esc), ratón, redimensionado si aplica, y abrir y cerrar dos
-previews seguidas en el mismo daemon.
+Test with `bin/janim examples/demo/03_portals.jl`: keys (space, `,`/`.`,
+←/→, `[`/`]`, Esc), mouse, resizing if applicable, and opening and
+closing two consecutive previews in the same daemon.
 
-## 6 · Un instrumento sin Linux: Julia contra Python en el mismo Mac
+## 6 · A tool without Linux: Julia versus Python on the same Mac
 
-En Linux (RADV, 640×360 a 10 fps) estas cinco demos dan **frames idénticos
-byte a byte** en Janim.jl y en Janim.py, medido el 2026-10-21:
+On Linux (RADV, 640×360 at 10 fps), these five demos produce
+**byte-identical frames** in Janim.jl and Janim.py, measured on 2026-10-21:
 
 | demo | frames |
 |---|---|
@@ -360,22 +368,22 @@ byte a byte** en Janim.jl y en Janim.py, medido el 2026-10-21:
 | `07_text_mask` | 141 |
 | `11_chase_camera` | 220 |
 
-Las otras ya difieren en Linux: la 08 por su texto en pantalla, y las 02, 05,
-06 y 09 por causas no investigadas. No las uses para esto. Las dos bibliotecas
-compilan el mismo WGSL con wgpu-native v24, así que en el Mac deberían seguir
-coincidiendo entre sí.
+The others already differ on Linux: 08 because of on-screen text, and
+02, 05, 06 and 09 for uninvestigated reasons. Do not use them for this.
+Both libraries compile the same WGSL with wgpu-native v24, so they
+should still match on the Mac.
 
-- **Si coinciden** y se ven bien, es una prueba fuerte de que la ruta de
-  Metal es correcta en las dos.
-- **Si no coinciden en el Mac** pero sí en Linux, la diferencia está en lo que
-  cada una hace distinto en macOS: el código nuevo de plataforma, o las
-  fuentes. Python debe buscar fuentes en las mismas carpetas y en el mismo
-  orden que FreeTypeAbstraction (ver su `MACOS.md`).
+- **If they match** and look right, that is strong evidence that the
+  Metal path is correct in both.
+- **If they differ on the Mac** but match on Linux, the difference
+  lies in what each does differently on macOS: new platform code,
+  or fonts. Python must search the same directories in the same
+  order as FreeTypeAbstraction (see its `MACOS.md`).
 
-Guarda estos dos arneses fuera del repo. El de Julia:
+Save these two harnesses outside the repo. Julia's:
 
 ```julia
-# tapf.jl — julia --project=<Janim.jl> tapf.jl ESCENA.jl SALIDA.json
+# tapf.jl — julia --project=<Janim.jl> tapf.jl SCENE.jl OUTPUT.json
 using Janim, SHA
 path, out = ARGS
 m = Module(:scene); Core.eval(m, :(include(x) = Base.include($m, x)))
@@ -387,11 +395,11 @@ Base.invokelatest(Janim.Scene, Base.invokelatest(getfield, m, :construct);
 write(out, "[" * join(repr.(taps), ", ") * "]")
 ```
 
-El de Python, con el venv de Janim.py. Las clases son `Multicam`, `Portals`,
-`LorenzGlow`, `TextMask` y `ChaseCamera`:
+Python's, using Janim.py's venv. Classes are `Multicam`, `Portals`,
+`LorenzGlow`, `TextMask` and `ChaseCamera`:
 
 ```python
-# tapf.py — <Janim.py>/.venv/bin/python tapf.py <Janim.py> ESCENA.py Clase SALIDA.json
+# tapf.py — <Janim.py>/.venv/bin/python tapf.py <Janim.py> SCENE.py Class OUTPUT.json
 import hashlib, importlib.util, json, sys, tempfile
 from pathlib import Path
 root, path, cls, out = sys.argv[1], Path(sys.argv[2]), sys.argv[3], sys.argv[4]
@@ -407,30 +415,29 @@ scene.run()
 Path(out).write_text(json.dumps(taps))
 ```
 
-**Compara las listas frame a frame.** Cada lista se calcula en su propio
-proceso, nunca dos renders en uno.
+**Compare the lists frame by frame.** Each list is computed in its own
+process; never run two renders in one.
 
-**Determinismo:** la misma escena en dos procesos del Mac debe dar los mismos
-frames. Es la propiedad central de Janim y no debería depender de la GPU.
-Compruébalo con un par de escenas.
+**Determinism:** the same scene in two Mac processes must give the same
+frames. This is Janim's central property and should not depend on the
+GPU. Check a couple of scenes.
 
-**Otra referencia posible:** Alex puede renderizar PNGs de fotogramas clave en
-Linux y pasártelos. No van al repo. Ahí la comparación es a ojo o con una
-tolerancia medida, nunca bytes.
+**Another possible reference:** Alex can render keyframe PNGs on Linux
+and send them to you. They do not go in the repo. Compare those by eye
+or with a measured tolerance, never byte for byte.
 
-## 7 · Lo que no es un problema del Mac
+## 7 · What is not a Mac problem
 
-- **El desenfoque de movimiento en vídeo no existe** en ninguna plataforma.
-  `Scene` rechaza `motion_blur > 1` y la CLI rechaza `--motion-blur`. Las
-  demos 10 y 12 y las lecciones de `c3_05_motion_blur` lo describen y fallan
-  igual en Linux.
-- **El manual dice «una escena por fichero»,** pero `fichero.jl:nombre`
-  funciona.
-- **Un aviso de `gaussian-kernel-radius-limit`** en escenas con Bloom grande
-  es informativo, no un error.
+- **Video motion blur does not exist** on any platform.
+  `Scene` rejects `motion_blur > 1` and the CLI rejects
+  `--motion-blur`. Demos 10 and 12 and the `c3_05_motion_blur`
+  lessons explain this and fail the same way on Linux.
+- **The manual says “one scene per file”**, but `file.jl:name` works.
+- **A `gaussian-kernel-radius-limit` warning** in scenes with large
+  Bloom is informational, not an error.
 
-## 8 · Al terminar
+## 8 · When finished
 
-Deja aquí, en este fichero, lo que confirmaste y lo que resultó falso, y en la
-sección correspondiente del README cambia «Linux only» por lo que de verdad
-funcione, con la versión de macOS y el chip en que se probó.
+Record here what you confirmed and what proved false, and replace
+“Linux only” in the relevant README section with what actually works,
+including the macOS version and chip tested.

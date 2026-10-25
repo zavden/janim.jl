@@ -80,8 +80,8 @@ still frame; the scene itself ignores them.
 ## Conventions used throughout
 
 - **Code, comments and on-screen text are in English.** The engine's own
-  examples (`../demo/`) keep their Spanish prose; this course is written in
-  English on purpose.
+  examples (`../demo/`) are also in English, with their Spanish originals
+  preserved alongside them as `*.es.jl`.
 - **Sizes are in scene units.** The nominal frame is 8 units tall and
   8·16/9 ≈ 14.22 wide, whatever the pixel resolution is.
 - **Nothing is placed by hand-written pixel coordinates** where a layout call

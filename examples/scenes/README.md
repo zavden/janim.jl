@@ -32,42 +32,43 @@ style — `set_points…` rebuilds the style from the mobject's defaults, so
 updater has to be frozen BEFORE a FadeOut or it re-stamps the style every
 frame.
 
-The scenes' own prose (titles, labels, notes) stays in Spanish on purpose:
-it is the content being taught, not code.
+The scenes' titles, labels, notes and comments are in English. The original
+Spanish versions are preserved alongside them as `*.es.jl`.
 
-## 09 · La estela suave
+## 09 · The smooth trail
 
-`09_pendulum_trail.jl` — un doble péndulo y su estela dibujada DOS VECES a
-partir de las mismas muestras: poligonal a la izquierda, `make_smooth!` a la
-derecha. Muestrea a 20 fps a propósito: con muestreo fino la poligonal ya
-engaña al ojo, y lo que se quiere ver es qué pasa cuando el objeto se mueve
-rápido entre frame y frame.
+`09_pendulum_trail.jl` — one double pendulum with its trail drawn TWICE
+from the same samples: polygonal on the left, `make_smooth!` on the
+right. It deliberately samples at 20 fps: with fine sampling the polyline
+already fools the eye, and this shows what happens when an object moves
+quickly between frames.
 
-## 10 · El atractor de Lorenz
+## 10 · The Lorenz attractor
 
-`10_lorenz_glow.jl` — un millón de partículas (`GlowDots`, 100³) cuyo
-updater muta los puntos IN PLACE, sobre una capa `:add` con un Bloom
-suave. El color es la condición inicial (la franja z de origen, mapa
-3b1b): ver las bandas mezclarse ES ver la
-sensibilidad a condiciones iniciales. La receta glow-vs-Bloom está medida:
-en nubes volumétricas el glow por fragmento gana en coste y en lectura.
+`10_lorenz_glow.jl` — a million particles (`GlowDots`, 100³) whose
+updater mutates points IN PLACE, on an `:add` layer with gentle Bloom.
+Color is the initial condition (the original z band, 3b1b colormap):
+watching the bands mix IS watching sensitivity to initial conditions.
+The glow-versus-Bloom recipe is measured: in volumetric clouds,
+per-fragment glow wins on cost and readability.
 
-## 11 · Cuatro cámaras, un mundo
+## 11 · Four cameras, one world
 
-`11_multicam_views.jl` — el panel de un editor 3D con la primitiva del compositor:
-cuatro capas que comparten el MISMO vector de mobjects, cada una con su
-`CameraFrame` (`camera =`) y su rectángulo en pantalla (`window =`). Cada
-vista es un render de verdad con su z-buffer propio — el satélite que
-enhebra el toro se esconde tras el tubo en unas vistas mientras sigue
-visible en otras — y los updaters corren UNA vez por frame aunque el mundo
-esté en cuatro capas (la lista viva se deduplica por identidad).
+`11_multicam_views.jl` — a 3D editor panel built with the compositor
+primitive: four layers sharing the SAME vector of mobjects, each with
+its own `CameraFrame` (`camera =`) and on-screen rectangle (`window =`).
+Each view is a real render with its own z-buffer — the satellite threading
+the torus hides behind the tube in some views while remaining visible
+in others — and updaters run ONCE per frame even though the world is in
+four layers (the live list is deduplicated by identity).
 
-## 12 · Persecución y minimapa
+## 12 · Chase and minimap
 
-`12_chase_camera.jl` — un cometa recorre un nudo trébol con tres vistas a la
-vez: la principal orbitando por `animate`, una cámara de PERSECUCIÓN cuyo
-updater la pega al cometa (`add_updater!(cam, f -> move_to!(f, …))` — lo que
-en CE pide un `ZoomedScene`), y un minimapa cenital en ventana CUADRADA que
-enseña el recorte central. El HUD entero va con `fix_in_frame!` y no derrapa
-mientras la principal vuela; la estela es UNA `TracedPath` compartida por
-las tres capas y registra un punto por frame, no tres.
+`12_chase_camera.jl` — a comet travels along a trefoil knot with three
+views at once: the main camera orbiting through `animate`, a CHASE camera
+whose updater attaches it to the comet
+(`add_updater!(cam, f -> move_to!(f, …))` — what requires a `ZoomedScene`
+in CE), and an overhead minimap in a SQUARE window showing the central
+crop. The entire HUD uses `fix_in_frame!` and stays put while the main
+camera flies; the trail is ONE `TracedPath` shared by all three layers,
+recording one point per frame, not three.

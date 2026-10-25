@@ -1,33 +1,33 @@
-# Curso 4 — La referencia
+# Course 4 — The reference
 
-Los cursos 1 a 3 enseñan a usar el motor. Este es distinto: cada lección es
-un recorrido exhaustivo por una familia de nombres exportados de Janim, en un
-archivo que se ejecuta y se mira.
+Courses 1 through 3 teach you to use the engine. This one is different:
+each lesson exhaustively explores a family of exported Janim names,
+in a file you can run and inspect.
 
-Por ahora el curso trae un capítulo, el zoo de formas:
+For now, the course has one chapter, the shape zoo:
 
 ```bash
 julia --project=. examples/tutorial/c4_01_shape_zoo/01_every_flat_shape.jl
 julia --project=. examples/tutorial/c4_01_shape_zoo/02_groups_and_the_base.jl
 ```
 
-Se ejecuta como cualquier otra lección del tutorial (ver el `README.md` de
-esta carpeta).
+Run it like any other tutorial lesson (see this folder's `README.md`).
 
-## El capítulo
+## The chapter
 
-| capítulo | lección | qué cubre |
+| chapter | lesson | coverage |
 |---|---|---|
-| `c4_01_shape_zoo` | `01_every_flat_shape.jl` | los constructores planos de 2D, todos en un fotograma, cada uno con su nombre |
-| `c4_01_shape_zoo` | `02_groups_and_the_base.jl` | `VMobject`/`VGroup`/`Group`, la API de caminos (`start_new_path!`, `add_line_to!`, `add_arc_to!`, `add_subpath!`, `set_points_*`, `make_smooth!`/`make_jagged!`), y `VMobject(:Tag; …)`, el constructor en bruto sobre el que se escribe el zoo (`vmob` es su alias): la costura de extensión |
+| `c4_01_shape_zoo` | `01_every_flat_shape.jl` | the flat 2D constructors, all in one frame, each labeled with its name |
+| `c4_01_shape_zoo` | `02_groups_and_the_base.jl` | `VMobject`/`VGroup`/`Group`, the path API (`start_new_path!`, `add_line_to!`, `add_arc_to!`, `add_subpath!`, `set_points_*`, `make_smooth!`/`make_jagged!`), and `VMobject(:Tag; …)`, the raw constructor underlying the zoo (`vmob` is its alias): the extension point |
 
-## Por qué sirve una referencia exhaustiva
+## Why an exhaustive reference helps
 
-Los otros tres cursos escogen. Eso deja huecos que nadie ve hasta que alguien
-los busca, y al buscarlos salen cosas que conviene tener a la vista:
+The other three courses select topics. That leaves gaps nobody sees until
+someone looks for them, revealing things worth keeping in view:
 
-- **`Group` se transforma y se anima** como en Manim CE y ManimGL: recorre los
-  miembros que saben moverse y deja en paz a los que no.
-- **Una `Arrow` se pinta con `fill_color`, no con `color`** — se dibuja por su
-  relleno. ManimGL hace lo mismo.
-- **Un `Dot` igual**: `Dot(p; color = …)` sale blanco; va `fill_color`.
+- **`Group` transforms and animates** as in Manim CE and ManimGL: it
+  traverses members that know how to move and leaves the others alone.
+- **An `Arrow` is painted with `fill_color`, not `color`** — it is drawn
+  through its fill. ManimGL does the same.
+- **The same applies to `Dot`**: `Dot(p; color = …)` comes out white;
+  use `fill_color`.

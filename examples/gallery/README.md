@@ -1,22 +1,23 @@
-# Galería — cinco escenas clásicas de Manim, portadas, y la galería de efectos
+# Gallery — five ported Manim classics and the effects gallery
 
-Son los ejemplos mínimos canónicos de la API: cada archivo enseña un mecanismo
-y nada más. Cada escena declara `KEY_FRAMES` y `RESOLUTION`, y al ejecutarla
-suelta escribe un PNG por fotograma clave, para poder MIRAR lo que hace.
+These are the canonical minimal API examples: each file teaches one
+mechanism and nothing else. Each scene declares `KEY_FRAMES` and
+`RESOLUTION`, and running it on its own writes one PNG per keyframe,
+so you can LOOK at what it does.
 
-| Escena | Original en Manim | Qué enseña |
+| Scene | Manim original | What it teaches |
 |---|---|---|
-| `01_square_to_circle.jl` | SquareToCircle (guía de inicio) | play!/Transform/FadeOut, estilo fill+stroke |
-| `02_warp_square.jl` | WarpSquare (example_scenes) | apply_points_function! como objetivo de Transform |
-| `03_updaters.jl` | UpdatersExample (docs CE) | updaters temporales y de seguimiento; add! + wait! |
-| `04_tex_transform.jl` | TexTransformExample | Tex + morf glifo a glifo |
-| `05_lagged_start.jl` | LaggedStartExample | LaggedStart/cascadas con lag_ratio |
-| `06_effects.jl` | — | los once efectos de capa, uno por acto de 0,6 s sobre la misma placa |
+| `01_square_to_circle.jl` | SquareToCircle (getting-started guide) | play!/Transform/FadeOut, fill+stroke style |
+| `02_warp_square.jl` | WarpSquare (example_scenes) | apply_points_function! as a Transform target |
+| `03_updaters.jl` | UpdatersExample (CE docs) | time-based and tracking updaters; add! + wait! |
+| `04_tex_transform.jl` | TexTransformExample | Tex + glyph-by-glyph morphing |
+| `05_lagged_start.jl` | LaggedStartExample | LaggedStart/cascades with lag_ratio |
+| `06_effects.jl` | — | the eleven layer effects, one per 0.6 s act on the same plate |
 
-Cada archivo se ejecuta suelto desde la raíz del repositorio:
+Run each file on its own from the repository root:
 
     julia --project=. examples/gallery/01_square_to_circle.jl
 
-o con la CLI, como cualquier escena:
+or through the CLI, like any scene:
 
     bin/janim render examples/gallery/01_square_to_circle.jl -ql

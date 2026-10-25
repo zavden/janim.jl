@@ -46,7 +46,7 @@ An item leaves this file when it is settled.
   and `_serve` decodes it, both behind a platform gate (`_send` in
   `bin/janim`; `_serve` in `src/interactive/daemon.jl`). Removing the two
   gates fixes the other platforms at the cost of a `|` in a path, which Unix
-  allows. Decide, then test with `mkdir "/tmp/con espacio"` and a scene
+  allows. Decide, then test with `mkdir "/tmp/with space"` and a scene
   inside.
 - **GLFW 3.4.0 on Wayland can spin at 100 % CPU when a window closes fast.**
   Destroying the live window within milliseconds of its first presented frame
