@@ -184,7 +184,7 @@ end
 Type a text out, one glyph at a time:
 
 ```julia
-play!(scene, AddTextLetterByLetter(TextMobject("hola mundo")))
+play!(scene, AddTextLetterByLetter(TextMobject("hello world")))
 ```
 
 Where [`Write`](@ref) draws every glyph's outline (a handwriting gesture),

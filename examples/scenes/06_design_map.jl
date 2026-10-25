@@ -17,57 +17,57 @@ using Janim
 
 const RESOLUTION = (1280, 720)
 
-marcador(color) = begin
+marker(color) = begin
     d = Dot(ORIGIN; radius = 0.11)
     set_color!(d; color)
     d
 end
 
-hacer_plano() = begin
+make_plane() = begin
     pl = NumberPlane((-3, 3, 1), (-2, 2, 1); width = 4.4, height = 3.0,
                      background_stroke_width = 2.5, faded_line_ratio = 2)
     pl
 end
 
 function construct(scene)
-    title = TextMobject("El mapa de coordenadas: derivado vs cacheado";
+    title = TextMobject("The coordinate map: derived vs cached";
                         size = 0.5, color = GREY_A)
     to_edge!(title, UP; buff = 0.3)
     add!(scene, title)
 
-    izq, der = hacer_plano(), hacer_plano()
-    shift!(izq, 3.3 * LEFT + 0.4 * DOWN)
-    shift!(der, 3.3 * RIGHT + 0.4 * DOWN)
+    left, right = make_plane(), make_plane()
+    shift!(left, 3.3 * LEFT + 0.4 * DOWN)
+    shift!(right, 3.3 * RIGHT + 0.4 * DOWN)
 
-    vivo = marcador(YELLOW)
-    cacheado = marcador(RED)
-    add!(scene, izq, der, vivo, cacheado)
+    live_dot = marker(YELLOW)
+    cached_dot = marker(RED)
+    add!(scene, left, right, live_dot, cached_dot)
 
-    # IZQUIERDA · el punto se pregunta cada frame: sigue al plano
-    add_updater!(vivo, m -> (move_to!(m, coords_to_point(izq, 1, 1)); nothing))
+    # LEFT · the point is queried every frame: it follows the plane
+    add_updater!(live_dot, m -> (move_to!(m, coords_to_point(left, 1, 1)); nothing))
 
-    # DERECHA · el punto se calculó UNA vez, antes de mover nada. Eso es un
-    # mapa cacheado, y por eso se queda atrás.
-    move_to!(cacheado, coords_to_point(der, 1, 1))
+    # RIGHT · the point was computed ONCE, before moving anything. That is
+    # a cached map, and why it gets left behind.
+    move_to!(cached_dot, coords_to_point(right, 1, 1))
 
-    et_izq = TextMobject("c2p(1,1) preguntado cada frame"; size = 0.28, color = YELLOW)
-    et_der = TextMobject("c2p(1,1) calculado una vez"; size = 0.28, color = RED)
-    move_to!(et_izq, Point3f(-3.3, -3.0, 0))
-    move_to!(et_der, Point3f(3.3, -3.0, 0))
-    add!(scene, et_izq, et_der)
+    left_label = TextMobject("c2p(1,1) queried every frame"; size = 0.28, color = YELLOW)
+    right_label = TextMobject("c2p(1,1) calculated once"; size = 0.28, color = RED)
+    move_to!(left_label, Point3f(-3.3, -3.0, 0))
+    move_to!(right_label, Point3f(3.3, -3.0, 0))
+    add!(scene, left_label, right_label)
 
     wait!(scene, 0.5)
-    # el MISMO movimiento en los dos lados
-    play!(scene, AnimationGroup(animate(izq, (scale!, 0.62)),
-                               animate(der, (scale!, 0.62))); run_time = 1.2)
-    play!(scene, AnimationGroup(animate(izq, (shift!, 0.9 * UP + 0.5 * RIGHT)),
-                               animate(der, (shift!, 0.9 * UP + 0.5 * RIGHT))),
+    # the SAME movement on both sides
+    play!(scene, AnimationGroup(animate(left, (scale!, 0.62)),
+                               animate(right, (scale!, 0.62))); run_time = 1.2)
+    play!(scene, AnimationGroup(animate(left, (shift!, 0.9 * UP + 0.5 * RIGHT)),
+                               animate(right, (shift!, 0.9 * UP + 0.5 * RIGHT))),
           run_time = 1.2)
-    play!(scene, AnimationGroup(animate(izq, (rotate!, TAU / 14)),
-                               animate(der, (rotate!, TAU / 14))); run_time = 1.2)
+    play!(scene, AnimationGroup(animate(left, (rotate!, TAU / 14)),
+                               animate(right, (rotate!, TAU / 14))); run_time = 1.2)
 
-    # y se señala el que se quedó atrás
-    play!(scene, Circumscribe(cacheado; shape = :circle, buff = 0.25, color = RED);
+    # and highlight the one left behind
+    play!(scene, Circumscribe(cached_dot; shape = :circle, buff = 0.25, color = RED);
           run_time = 1.0)
     wait!(scene, 0.8)
 end

@@ -1,24 +1,24 @@
-# Ejemplo 12 · PERSECUCIÓN Y MINIMAPA — tres cámaras y un HUD fijo.
+# Example 12 · CHASE AND MINIMAP — three cameras and a fixed HUD.
 #
-# Un cometa recorre un nudo trébol atravesando tres puertas. En pantalla,
-# tres vistas del MISMO mundo a la vez:
+# A comet travels along a trefoil knot through three gates. On screen,
+# three views of the SAME world at once:
 #
-#   · la principal, con la cámara de la escena orbitando por `animate`;
-#   · PERSECUCIÓN: una capa cuya cámara persigue al cometa con un updater
-#     (`move_to!` al centro del cometa, cada frame) — el idiom que en CE
-#     pide un `ZoomedScene`, aquí es un updater sobre un `CameraFrame`;
-#   · PLANTA: un minimapa cenital en ventana CUADRADA — la ventana recorta
-#     la vista de su cámara al mayor corte central con su aspecto, así que
-#     una ventana cuadrada sobre una cámara 16:9 enseña el centro cuadrado.
+#   · the main view, with the scene camera orbiting through `animate`;
+#   · CHASE: a layer whose camera follows the comet with an updater
+#     (`move_to!` the comet's center, every frame) — the idiom that requires
+#     a `ZoomedScene` in CE is an updater on a `CameraFrame` here;
+#   · TOP: an overhead minimap in a SQUARE window — the window crops its
+#     camera view to the largest central section with its aspect ratio,
+#     so a square window on a 16:9 camera shows the central square.
 #
-# El HUD entero (marcos, etiquetas, leyenda) va con `fix_in_frame!`: la
-# ventana de una capa se proyecta por la cámara del PADRE, y un mobject
-# fijado a pantalla se queda quieto aunque la principal orbite — por eso los
-# recuadros no derrapan durante el vuelo de cámara.
+# The entire HUD (frames, labels, caption) uses `fix_in_frame!`: a layer's
+# window is projected by the PARENT's camera, and a screen-fixed mobject
+# stays still even when the main camera orbits — this is why the boxes
+# do not drift during the camera flight.
 #
-# La estela es UNA `TracedPath` compartida por las tres capas: la lista de
-# updaters se deduplica por identidad, así que registra un punto por
-# frame, no tres.
+# The trail is ONE `TracedPath` shared by all three layers: the updater
+# list is deduplicated by identity, so it records one point per frame,
+# not three.
 #
 #   julia --project=. examples/scenes/12_chase_camera.jl
 
@@ -32,7 +32,7 @@ knot(t) = Point3f(0.85 * (sin(t) + 2sin(2t)),
 function construct(scene)
     reorient!(scene.frame, -30.0, 66.0; height = 9.5)
 
-    # ── el mundo: suelo, puertas, cometa y su estela ─────────────────────
+    # ── the world: floor, gates, comet and its trail ─────────────────────
     floor = NumberPlane((-4.0, 4.0, 1.0), (-4.0, 4.0, 1.0); width = 8.0,
                         height = 8.0, background_line_color = "#1E3350",
                         faded_opacity = 0.10)
@@ -65,16 +65,16 @@ function construct(scene)
 
     world = [floor.group, gates..., trail, comet]
 
-    # ── las otras dos cámaras ────────────────────────────────────────────
+    # ── the other two cameras ────────────────────────────────────────────
     cam_chase = CameraFrame()
     reorient!(cam_chase, -30.0, 66.0)
     set_frame_height!(cam_chase, 2.4)
     add_updater!(cam_chase, f -> move_to!(f, get_center(comet)))
 
     cam_map = CameraFrame()
-    set_frame_height!(cam_map, 7.5)             # cenital: φ=0 es la planta
+    set_frame_height!(cam_map, 7.5)             # overhead: φ=0 is the top view
 
-    # ── el HUD, fijado a pantalla ────────────────────────────────────────
+    # ── the HUD, fixed to the screen ────────────────────────────────────────
     w_chase = Rectangle(
         width = 4.2,
         height = 4.2 * 9 / 16,
@@ -94,10 +94,10 @@ function construct(scene)
         shift!(t, Point3f(0.14, -0.26, 0))
         t
     end
-    caption = TextMobject("tres cámaras, un mundo — el HUD no derrapa: fix_in_frame";
+    caption = TextMobject("three cameras, one world — the HUD does not drift: fix_in_frame";
                           size = 0.34, color = GREY_C)
     to_corner!(caption, DL; buff = 0.4)
-    hud = [w_chase, w_map, tag("PERSECUCIÓN", w_chase), tag("PLANTA", w_map),
+    hud = [w_chase, w_map, tag("CHASE", w_chase), tag("TOP", w_map),
            caption]
     foreach(fix_in_frame!, hud)
 

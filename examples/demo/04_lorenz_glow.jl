@@ -1,23 +1,22 @@
-# Demo 04 · EL ATRACTOR DE LORENZ — un millón de partículas con glow y motion
-# blur de verdad.
+# Demo 04 · THE LORENZ ATTRACTOR — a million glowing particles with real
+# motion blur.
 #
-# El combo que solo esta biblioteca tiene entero: un `GlowDots` de
-# 100³ partículas cuyo updater MUTA los puntos in place (el idioma de la
-# primitiva: `get_points(dc)` entrega el vector vivo), sobre una capa `:add`
-# con un Bloom suave — y el motion blur, que avanza la SIMULACIÓN entre
-# sub-exposiciones: las estelas son trayectoria real, no un difuminado.
+# The combination only this library offers in full: a `GlowDots` cloud of
+# 100³ particles whose updater MUTATES points in place (the primitive's
+# idiom: `get_points(dc)` returns the live vector), on an `:add` layer
+# with gentle Bloom — and motion blur that advances the SIMULATION between
+# sub-exposures: trails are actual trajectories, not a smear.
 #
-# NOTA: el motor no admite motion blur dentro del bucle de render: `Scene`
-# con `motion_blur > 1` lanza un error. Esta escena conserva su pie original;
-# para un fotograma borroso suelto está `render_frame_motion`.
+# NOTE: the engine does not support motion blur inside the render loop:
+# `Scene` with `motion_blur > 1` raises an error. This scene keeps its
+# original entry point; use `render_frame_motion` for a single blurred frame.
 #
-# Manim no tiene ni nube de puntos con glow por fragmento, ni capas aditivas,
-# ni motion blur; y un millón de mobjects lo pararía en seco.
+# Manim has neither a point cloud with per-fragment glow, nor additive layers,
+# nor motion blur; a million mobjects would bring it to a halt.
 #
-# El color es la condición inicial: cada partícula guarda para siempre la
-# franja z de la que salió (el mapa de 3b1b). Ver las bandas mezclarse ES ver
-# la sensibilidad a condiciones iniciales — a los ~8 s el cubo ordenado es
-# mármol veteado.
+# Color is the initial condition: each particle keeps its original z band
+# forever (the 3b1b colormap). Watching the bands mix IS watching sensitivity
+# to initial conditions — at ~8 s the ordered cube becomes veined marble.
 #
 #   julia --project=. examples/demo/04_lorenz_glow.jl
 
@@ -42,7 +41,7 @@ end
 function construct(scene)
   reorient!(scene.frame, -50.0, 65.0; height = 9.5)
 
-  # 100³ semillas en un cubo pequeño cerca del atractor
+  # 100³ seeds in a small cube near the attractor
   side = 100
   raw = Point3f[
     Point3f(0.4 + 1.1i / side, 0.4 + 1.1j / side, 19.6 + 1.1k / side)
@@ -55,7 +54,7 @@ function construct(scene)
     glow_factor = 2.0,
   )
   set_opacity!(dc, 0.13)
-  # el color ES la condición inicial: la franja z de origen, para siempre
+  # color IS the initial condition: the original z band, forever
   band = color_gradient(["#1C758A", "#83C167", "#FFFF00", "#FC6255"], 256)
   zs = [p[3] for p in raw]
   zlo, zhi = extrema(zs)
@@ -73,7 +72,7 @@ function construct(scene)
   add_updater!(dc, (m, dt) -> begin
     dt <= 0 && return
     h = Float32(dt) / 4
-    for _ in 1:4                       # 4 subpasos: Lorenz pide dt corto
+    for _ in 1:4                       # 4 substeps: Lorenz needs a small dt
       _lorenz_step!(raw, h)
     end
     project!(get_points(m))
@@ -95,7 +94,7 @@ function construct(scene)
     ),
   )
 
-  wait!(scene, 1.0)                      # el cubo ordenado, un instante
+  wait!(scene, 1.0)                      # the ordered cube, for a moment
   play!(scene, animate(scene.frame, (reorient!, 30.0, 55.0)); run_time = 15.0)
   wait!(scene, 2.0)
 end

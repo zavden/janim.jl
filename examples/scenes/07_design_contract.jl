@@ -20,110 +20,110 @@ const RESOLUTION = (1280, 720)
 # A type the engine does not know about
 # ═══════════════════════════════════════════════════════════════════════
 
-mutable struct Termometro <: Janim.Mobject
-    grupo::VGroup
-    tubo::VMobject
-    mercurio::VMobject
-    nivel::Float64          # 0..1
-    alto::Float64
+mutable struct Thermometer <: Janim.Mobject
+    group::VGroup
+    tube::VMobject
+    mercury::VMobject
+    level::Float64          # 0..1
+    column_height::Float64
 end
 
-function Termometro(; nivel = 0.2, alto = 3.0, ancho = 0.45)
-    tubo = Rectangle(width = ancho, height = alto)
-    set_stroke!(tubo; color = GREY_A, width = 3.0)
-    set_fill!(tubo; opacity = 0)
-    merc = Rectangle(width = ancho * 0.6, height = 0.01)
-    set_fill!(merc; color = RED, opacity = 1.0)
-    set_stroke!(merc; opacity = 0)
-    t = Termometro(VGroup(), tubo, merc, Float64(nivel), Float64(alto))
-    add!(t.grupo, tubo, merc)
-    _redibujar!(t)
+function Thermometer(; level = 0.2, column_height = 3.0, column_width = 0.45)
+    tube = Rectangle(width = column_width, height = column_height)
+    set_stroke!(tube; color = GREY_A, width = 3.0)
+    set_fill!(tube; opacity = 0)
+    mercury_column = Rectangle(width = column_width * 0.6, height = 0.01)
+    set_fill!(mercury_column; color = RED, opacity = 1.0)
+    set_stroke!(mercury_column; opacity = 0)
+    t = Thermometer(VGroup(), tube, mercury_column, Float64(level), Float64(column_height))
+    add!(t.group, tube, mercury_column)
+    _redraw!(t)
     return t
 end
 
 "Rebuild the mercury column for the current level, anchored at the bottom."
-function _redibujar!(t::Termometro)
-    h = max(1e-3, t.nivel * t.alto)
-    base = get_bounding_box_point(t.tubo, DOWN)
-    fresco = Rectangle(width = get_width(t.tubo) * 0.6, height = h)
-    set_fill!(fresco; color = RED, opacity = 1.0)
-    set_stroke!(fresco; opacity = 0)
-    move_to!(fresco, base + Point3f(0, h / 2, 0))
-    become!(t.mercurio, fresco)
+function _redraw!(t::Thermometer)
+    h = max(1e-3, t.level * t.column_height)
+    base = get_bounding_box_point(t.tube, DOWN)
+    fresh = Rectangle(width = get_width(t.tube) * 0.6, height = h)
+    set_fill!(fresh; color = RED, opacity = 1.0)
+    set_stroke!(fresh; opacity = 0)
+    move_to!(fresh, base + Point3f(0, h / 2, 0))
+    become!(t.mercury, fresh)
     return t
 end
 
-set_level!(t::Termometro, x::Real) = (t.nivel = clamp(Float64(x), 0, 1); _redibujar!(t))
-get_level(t::Termometro) = t.nivel
+set_level!(t::Thermometer, x::Real) = (t.level = clamp(Float64(x), 0, 1); _redraw!(t))
+get_level(t::Thermometer) = t.level
 
-# ── LAS CUATRO LÍNEAS DEL CONTRATO ─────────────────────────────────────
-# Con esto, `animate`, `Transform`, `AnimationGroup` y cualquier rate_func
-# funcionan sobre este tipo. No hay que tocar el motor.
+# ── THE FOUR LINES OF THE CONTRACT ─────────────────────────────────────
+# With these, `animate`, `Transform`, `AnimationGroup` and any rate_func
+# work on this type. No engine changes are needed.
 
-Janim.is_interpolable(::Termometro) = true
+Janim.is_interpolable(::Thermometer) = true
 
-# OJO — `copy` tiene que copiar TODO el estado, y la posición es estado.
-# Un `copy` que devuelve un termómetro nuevo en el origen hace que Transform
-# interpole hacia el origen y el objeto se vaya al centro de la pantalla a
-# mitad de animación. Es el error más fácil de cometer al implementar el
-# contrato, y no lo dice ningún tipo: lo dice el render.
-function Base.copy(t::Termometro)
-    c = Termometro(; nivel = t.nivel, alto = t.alto, ancho = get_width(t.tubo))
-    shift!(c, get_center(t.grupo) - get_center(c.grupo))
+# BEWARE — `copy` must copy ALL state, and position is state.
+# A `copy` returning a new thermometer at the origin makes Transform
+# interpolate toward the origin, moving the object to the screen center
+# mid-animation. This is the easiest mistake to make when implementing
+# the contract, and no type tells you: the render does.
+function Base.copy(t::Thermometer)
+    c = Thermometer(; level = t.level, column_height = t.column_height, column_width = get_width(t.tube))
+    shift!(c, get_center(t.group) - get_center(c.group))
     return c
 end
 
-Janim.interpolate!(d::Termometro, a::Termometro, b::Termometro, α::Real) =
-    set_level!(d, a.nivel + α * (b.nivel - a.nivel))
-Janim.become!(d::Termometro, s::Termometro) = set_level!(d, s.nivel)
+Janim.interpolate!(d::Thermometer, a::Thermometer, b::Thermometer, α::Real) =
+    set_level!(d, a.level + α * (b.level - a.level))
+Janim.become!(d::Thermometer, s::Thermometer) = set_level!(d, s.level)
 
-# ── y lo mínimo para VIVIR en una escena (dibujarse, moverse) ──────────
-# La familia se incluye A SÍ MISMA: `Transform` aparea familias, y si el
-# termómetro no está en la suya, su `interpolate!` no se llama nunca — solo
-# se interpolarían sus hijos, como VMobjects cualesquiera.
-Janim.get_family(t::Termometro) =
-    vcat(Janim.Mobject[t], Janim.get_family(t.grupo))
-Janim.has_points(::Termometro) = false      # dibuja a través de sus hijos
-Janim.get_num_points(::Termometro) = 0
-Janim.get_bounding_box(t::Termometro) = Janim.get_bounding_box(t.grupo)
-Janim.get_bounding_box_point(t::Termometro, d) = Janim.get_bounding_box_point(t.grupo, d)
-Janim.apply_points_function!(f, t::Termometro; kw...) =
-    (Janim.apply_points_function!(f, t.grupo; kw...); t)
-Janim.shift!(t::Termometro, d) = (shift!(t.grupo, d); t)
+# ── and the minimum to LIVE in a scene (draw, move) ──────────
+# The family includes ITSELF: `Transform` pairs families, and if the
+# thermometer is not in its own family, its `interpolate!` is never called —
+# only its children would interpolate, like ordinary VMobjects.
+Janim.get_family(t::Thermometer) =
+    vcat(Janim.Mobject[t], Janim.get_family(t.group))
+Janim.has_points(::Thermometer) = false      # draws through its children
+Janim.get_num_points(::Thermometer) = 0
+Janim.get_bounding_box(t::Thermometer) = Janim.get_bounding_box(t.group)
+Janim.get_bounding_box_point(t::Thermometer, d) = Janim.get_bounding_box_point(t.group, d)
+Janim.apply_points_function!(f, t::Thermometer; kw...) =
+    (Janim.apply_points_function!(f, t.group; kw...); t)
+Janim.shift!(t::Thermometer, d) = (shift!(t.group, d); t)
 
 # ═══════════════════════════════════════════════════════════════════════
 
 function construct(scene)
-    title = TextMobject("El contrato de interpolación: 4 líneas y ya se anima";
+    title = TextMobject("The interpolation contract: 4 lines to animate";
                         size = 0.48, color = GREY_A)
     to_edge!(title, UP; buff = 0.3)
 
-    term = Termometro(; nivel = 0.15)
+    term = Thermometer(; level = 0.15)
     shift!(term, 3.6 * LEFT + 0.3 * DOWN)
 
-    lectura = DecimalNumber(15.0; num_decimal_places = 0, size = 0.9, color = RED)
-    add_updater!(lectura, d -> set_number!(d, 100 * get_level(term)))
-    move_to!(lectura.group, Point3f(-2.2, -0.9, 0))
+    reading = DecimalNumber(15.0; num_decimal_places = 0, size = 0.9, color = RED)
+    add_updater!(reading, d -> set_number!(d, 100 * get_level(term)))
+    move_to!(reading.group, Point3f(-2.2, -0.9, 0))
 
-    # un VMobject normal, animado EN EL MISMO AnimationGroup que el
-    # termómetro: para el motor los dos son "algo que cumple el contrato"
-    bola = Circle(radius = 0.55, fill_opacity = 1.0)
-    set_fill!(bola; color = BLUE)
-    set_stroke!(bola; opacity = 0)
-    move_to!(bola, Point3f(1.6, -0.4, 0))
+    # an ordinary VMobject, animated IN THE SAME AnimationGroup as the
+    # thermometer: to the engine both are "something that fulfills the contract"
+    ball = Circle(radius = 0.55, fill_opacity = 1.0)
+    set_fill!(ball; color = BLUE)
+    set_stroke!(ball; opacity = 0)
+    move_to!(ball, Point3f(1.6, -0.4, 0))
 
-    codigo = TextMobject("is_interpolable · copy · interpolate! · become!";
+    code = TextMobject("is_interpolable · copy · interpolate! · become!";
                          size = 0.34, color = GREY_B)
-    move_to!(codigo, Point3f(0.0, -2.9, 0))
-    nota = TextMobject("Transform no menciona este tipo en ninguna parte";
+    move_to!(code, Point3f(0.0, -2.9, 0))
+    note = TextMobject("Transform never mentions this type";
                        size = 0.3, color = GREY_C)
-    next_to!(nota, codigo, DOWN; buff = 0.25)
+    next_to!(note, code, DOWN; buff = 0.25)
 
-    add!(scene, title, term, lectura, bola, codigo, nota)
+    add!(scene, title, term, reading, ball, code, note)
     wait!(scene, 0.4)
 
     play!(scene, AnimationGroup(animate(term, (set_level!, 0.85)),
-                               animate(bola, (shift!, 3.0 * RIGHT), (scale!, 1.5)));
+                               animate(ball, (shift!, 3.0 * RIGHT), (scale!, 1.5)));
           run_time = 1.8)
     wait!(scene, 0.5)
     # the rate_func belongs to the ANIMATION, not to play! — same as in Manim

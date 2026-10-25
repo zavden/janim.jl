@@ -1,12 +1,12 @@
-# Galería · 06 — los once efectos de capa, uno por acto.
+# Gallery · 06 — the eleven layer effects, one per act.
 #
 #   julia --project=. examples/gallery/06_effects.jl
 #
 # Glitch, CRT, VHS, ColorAdjust, Pixelate, Vignette, Grain,
-# ChromaticAberration, Sharpen, Wave y EdgeDetect, de uno en uno: la MISMA
-# placa bajo cada efecto durante un acto de 0,6 s, en el orden de effects_types.jl,
-# así que cada acto es un efecto y cada keyframe cae en el centro de su acto.
-# El rótulo va en otra capa, sin efecto.
+# ChromaticAberration, Sharpen, Wave and EdgeDetect, one at a time: the SAME
+# plate under each effect for a 0.6 s act, in effects_types.jl order,
+# so each act is an effect and each keyframe falls at its act's midpoint.
+# The label lives in another layer, without an effect.
 
 using Janim
 

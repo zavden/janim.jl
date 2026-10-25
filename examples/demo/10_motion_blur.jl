@@ -1,21 +1,20 @@
-# Demo 10 · MOTION BLUR — cada frame es la media de 8 exposiciones.
+# Demo 10 · MOTION BLUR — each frame is the average of 8 exposures.
 #
 #     Scene(construct; motion_blur = 8, shutter = 0.5)
 #
-# No es un difuminado direccional pintado sobre la imagen: el motor avanza
-# el ESTADO de la escena entre sub-exposiciones y promedia (en luz lineal).
-# Así cada objeto se emborrona a lo largo de SU trayectoria —
-# rectas, arcos, giros, movimiento de cámara— y con `shutter = 0.5` (el
-# obturador de 180° del cine) los radios de una rueda rápida se funden en un
-# disco, como en una cámara de verdad.
+# This is not a directional smear painted over the image: the engine advances
+# the scene's STATE between sub-exposures and averages (in linear light).
+# Each object then blurs along ITS trajectory — straight lines, arcs,
+# rotations, camera movement — and with `shutter = 0.5` (cinema's 180°
+# shutter), a fast wheel's spokes merge into a disc, as in a real camera.
 #
-# Tres cosas en un mismo plano: un título que entra a látigo, una rueda que
-# acelera, cuatro partículas en órbita, y al final un barrido de cámara que
-# lo emborrona todo a la vez. Manim no tiene motion blur.
+# Three things in one shot: a title whipping in, an accelerating wheel,
+# four orbiting particles, and finally a camera sweep that blurs everything
+# at once. Manim has no motion blur.
 #
-# NOTA: el motor no admite motion blur dentro del bucle de render: `Scene`
-# con `motion_blur > 1` lanza un error. Esta escena conserva su pie original;
-# para un fotograma borroso suelto está `render_frame_motion`.
+# NOTE: the engine does not support motion blur inside the render loop:
+# `Scene` with `motion_blur > 1` raises an error. This scene keeps its
+# original entry point; use `render_frame_motion` for a single blurred frame.
 #
 #   julia --project=. examples/demo/10_motion_blur.jl
 
@@ -23,9 +22,9 @@ using Janim
 
 function construct(scene)
   title = TextMobject("motion blur"; size = 0.95, color = WHITE)
-  move_to!(title, Point3f(-10.0, 2.4, 0))       # fuera de cuadro, a la izquierda
+  move_to!(title, Point3f(-10.0, 2.4, 0))       # off screen, to the left
 
-  # una rueda con radios: al girar deprisa, los radios se funden en un disco
+  # a spoked wheel: when spinning fast, its spokes merge into a disc
   wheel = VGroup()
   for k in 0:5
     spoke = Rectangle(width = 3.0, height = 0.16)
@@ -44,7 +43,7 @@ function construct(scene)
   move_to!(wheel, wheel_center)
   move_to!(hub, wheel_center)
 
-  # el giro es función CERRADA del tiempo: acelera 3 s y luego va a 3 rev/s
+  # rotation is a CLOSED-FORM function of time: accelerates for 3 s, then runs at 3 rev/s
   ω_max, T_acc = 3.0 * TAU, 3.0
   angle(t) = t < T_acc ? ω_max * t^2 / (2T_acc) : ω_max * (t - T_acc / 2)
   θ_prev = Ref(0.0)
@@ -55,7 +54,7 @@ function construct(scene)
     nothing
   end)
 
-  # cuatro partículas en órbita rápida: cada una sigue su propio arco
+  # four particles in fast orbits: each follows its own arc
   orbit_center = Point3f(3.4, -0.9, 0)
   ring = Circle(radius = 1.8)
   move_to!(ring, orbit_center)
@@ -84,15 +83,15 @@ function construct(scene)
 
   add!(scene, wheel, hub, ring, orbiters, title, caption)
 
-  # 1 · el título entra a látigo
+  # 1 · the title whips in
   play!(
     scene,
     animate(title, (move_to!, Point3f(0, 2.4, 0)); rate_func = ease_out_quint);
     run_time = 0.6,
   )
-  # 2 · la rueda acelera y las partículas orbitan
+  # 2 · the wheel accelerates and the particles orbit
   wait!(scene, 5.0)
-  # 3 · barrido de cámara: todo se emborrona a la vez, incluido lo quieto
+  # 3 · camera sweep: everything blurs at once, including stationary objects
   play!(
     scene,
     animate(scene.frame, (move_to!, Point3f(3.2, -0.6, 0)), (scale_frame!, 0.6));

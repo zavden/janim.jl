@@ -1,25 +1,24 @@
-# Demo 02 · EL PÉNDULO CON GLOW — física SciML dentro de un updater, una
-# estela con Bloom en una capa aditiva y un foco que es una MÁSCARA ANIMADA.
+# Demo 02 · THE GLOWING PENDULUM — SciML physics inside an updater, a
+# trail with Bloom in an additive layer and an ANIMATED MASK spotlight.
 #
-# Un doble péndulo integrado con Tsit5 (OrdinaryDiffEq) DENTRO del updater de
-# la varilla: el integrador vive fuera, el updater le pide `step!(integ, dt)`
-# y lee el estado. Tres cosas que Manim no tiene:
+# A double pendulum integrated with Tsit5 (OrdinaryDiffEq) INSIDE the rod's
+# updater: the integrator lives outside, the updater calls `step!(integ, dt)`
+# and reads the state. Three things Manim does not have:
 #
-#   · la estela va en una capa `blend = :add` con `Bloom`: la luz SUMA en vez
-#     de tapar, y el halo sale del propio color del trazo. Las muestras se
-#     unen con `set_points_smoothly!` (el `make_smooth` de GL): una curva por
-#     los mismos puntos, sin esquinas;
-#   · la masa lleva detrás un `GlowDot`: un halo REDONDO por fragmento
-#     (`pow(1-r, 2)`), que es lo que un Bloom no puede dar a un punto — el
-#     nivel más ancho de su pirámide chocaba con el tope del kernel (±63 px)
-#     y el halo salía CUADRADO;
-#   · el foco que sigue a la punta es una máscara con `feather`: recorta la
-#     rejilla encendida, y como es un mobject normal se mueve con un updater;
-#   · debajo queda la rejilla tenue, siempre visible — la misma geometría dos
-#     veces, con dos estilos, en dos capas.
+#   · the trail lives in a `blend = :add` layer with `Bloom`: light ADDS
+#     instead of covering, and the halo comes from the stroke's own color.
+#     Samples are joined with `set_points_smoothly!` (GL's `make_smooth`):
+#     a curve through the same points, with no corners;
+#   · the bob has a `GlowDot` behind it: a ROUND per-fragment halo
+#     (`pow(1-r, 2)`), which Bloom cannot give a point — the widest level
+#     of its pyramid hit the kernel limit (±63 px) and the halo was SQUARE;
+#   · the spotlight following the tip is a mask with `feather`: it clips
+#     the lit grid, and as an ordinary mobject it moves with an updater;
+#   · the dim grid stays underneath, always visible — the same geometry
+#     twice, with two styles, in two layers.
 #
-# Es el acto 2 de `examples/scenes/03_field_and_chaos.jl`, sin las líneas de campo
-# de fondo y con la rejilla completa.
+# This is act 2 of `examples/scenes/03_field_and_chaos.jl`, without the
+# background field lines and with the complete grid.
 #
 #   julia --project=. examples/demo/02_pendulum_glow.jl
 
@@ -37,7 +36,7 @@ function _double_pendulum!(du, u, p, t)
   du[4] = 2sin(Δ) * (2ω1^2 + 2G02 * cos(θ1) + ω2^2 * cos(Δ)) / den
 end
 
-"La rejilla de fondo, con el color y el grosor que se le pidan."
+"The background grid, with the requested color and width."
 function grid(color, width)
   g = VGroup()
   for x in -7.2:0.8:7.2
@@ -62,13 +61,13 @@ function construct(scene)
     stroke_opacity = 0,
     stroke_width = 0,
   )
-  grid_dim = grid("#182338", 1.2)      # la rejilla tenue, siempre visible
-  grid_lit = grid("#4A6FA8", 1.8)      # la rejilla encendida bajo el foco
+  grid_dim = grid("#182338", 1.2)      # the dim grid, always visible
+  grid_lit = grid("#4A6FA8", 1.8)      # the lit grid under the spotlight
 
-  # el foco: un círculo relleno que NO se dibuja — recorta la rejilla encendida
+  # the spotlight: a filled circle that is NOT drawn — it clips the lit grid
   spotlight = Circle(radius = 1.45, fill_opacity = 1.0)
 
-  # ── el péndulo ───────────────────────────────────────────────────────
+  # ── the pendulum ───────────────────────────────────────────────────────
   pivot = Point3f(0, 0.4, 0)
   L = 1.25
   rod = VMobject()
@@ -81,8 +80,8 @@ function construct(scene)
   set_stroke!(bob2; opacity = 0)
   trail = VMobject()
   set_stroke!(trail; color = "#58C4DD", width = 2.6, opacity = 0.85)
-  # el halo de la masa: un GlowDot nace con su estilo final (lo mueve un
-  # updater, y un updater no re-estampa la opacidad de un DotCloud)
+  # the bob's halo: a GlowDot starts with its final style (an updater moves
+  # it, and an updater does not reapply a DotCloud's opacity)
   halo = GlowDot(ORIGIN; color = "#FFD25E", radius = 0.55, glow_factor = 2.0, opacity = 0.0)
 
   u0 = [2.1, 2.6, 0.0, 0.0]
@@ -97,7 +96,7 @@ function construct(scene)
     p2 = p1 + Point3f(L * sin(u[2]), -L * cos(u[2]), 0)
     (p1, p2)
   end
-  # el estado inicial ya dibujado: nada aparece en el origen y salta después
+  # the initial state already drawn: nothing appears at the origin and then jumps
   p1, p2 = positions(u0)
   set_points_as_corners!(rod, [pivot, p1, p2])
   move_to!(bob1, p1)
@@ -119,7 +118,7 @@ function construct(scene)
     tip[] = p2
     push!(samples, p2)
     length(samples) > 300 && popfirst!(samples)
-    # corners + make_smooth! en una llamada: la misma curva
+    # corners + make_smooth! in one call: the same curve
     length(samples) > 1 && set_points_smoothly!(trail, copy(samples))
     nothing
   end)
@@ -128,7 +127,7 @@ function construct(scene)
     nothing
   end)
 
-  # ── el título ────────────────────────────────────────────────────────
+  # ── the title ────────────────────────────────────────────────────────
   make_title(s, color) = begin
     t = Tex(s; color, size = 0.95)
     move_to!(t, 3.3 * UP)
@@ -142,8 +141,8 @@ function construct(scene)
       Layer(background, grid_dim),
       crop(grid_lit; inside = spotlight, feather = 0.2),
       Layer(rod, bob1),
-      # σ = 0.055 u son 5 px a 720p: los tres niveles de la pirámide (σ, 2σ,
-      # 4σ) caben enteros en el kernel, así que el halo es gaussiano de verdad
+      # σ = 0.055 units is 5 px at 720p: all three pyramid levels (σ, 2σ,
+      # 4σ) fit entirely in the kernel, so the halo is truly Gaussian
       Layer(
         trail,
         halo,
@@ -155,8 +154,8 @@ function construct(scene)
     ),
   )
 
-  # "aparecer" = Transform hacia una copia con la opacidad target (FadeIn
-  # funde hacia el estado ACTUAL, que aquí es 0)
+  # "appear" = Transform toward a copy with the target opacity (FadeIn
+  # fades toward the CURRENT state, which here is 0)
   appear(m, op) = begin
     c = copy(m)
     set_fill!(c; opacity = op)
@@ -182,8 +181,8 @@ function construct(scene)
   )
   wait!(scene, 10.0)
 
-  # congelar ANTES del fade: si el updater sigue, re-estampa el estilo cada
-  # frame y el fundido no se ve
+  # freeze BEFORE fading: if the updater continues, it reapplies the style
+  # every frame and the fade is invisible
   running[] = false
   play!(
     scene,

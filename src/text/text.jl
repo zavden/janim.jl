@@ -243,8 +243,8 @@ end
 #   :latex / LMathTex  2.0700   F=ma 3.45328 / 1.66825, exact to five digits
 #   :math              2.0731   a lone glyph; SPACING is another story, below
 #   :typst             2.0777   idem
-#   LTex (text mode)   2.1839   Hola 2.09674 / 0.96010
-#   TextMobject        2.2017   a PURE scale: H, Hola and x agree to four
+#   LTex (text mode)   2.1839   "Hola" (Spanish for "Hello") 2.09674 / 0.96010
+#   TextMobject        2.2017   a PURE scale: H, "Hola" and x agree to four
 #                               decimals with DejaVu Sans on both sides
 #
 # What the number does NOT fix is `:math`'s spacing: MathTeXEngine sets
@@ -1036,7 +1036,7 @@ end
 #
 # `Tex(via = :latex)` compiles with a preamble wired into the source and always
 # in math mode. That covers a formula and nothing else: MEASURED,
-# `Tex("hola mundo"; via=:latex)` loses the space (math mode has none) and
+# `Tex("hello world"; via=:latex)` loses the space (math mode has none) and
 # `Tex(raw"let $z=i$"; via=:latex)` fails outright, because the inner `$`
 # closes the outer one. Manim splits the two — `Tex` is text mode, `MathTex` is
 # math mode — and lets you edit the preamble. These are that pair, plus the

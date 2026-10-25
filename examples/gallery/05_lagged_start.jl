@@ -1,10 +1,10 @@
-# Galería · 05 — LaggedStart (la cascada canónica de Manim).
+# Gallery · 05 — LaggedStart (Manim's canonical cascade).
 #
 #   julia --project=. examples/gallery/05_lagged_start.jl
 #
-# Cinco círculos aparecen en cascada (lag_ratio=0.25) y se van en cascada
-# inversa. KEY_FRAME captura la cascada a medias: unos ya están, otros
-# llegando, otros sin nacer.
+# Five circles appear in a cascade (lag_ratio=0.25) and leave in reverse
+# cascade order. KEY_FRAME captures the cascade halfway through: some
+# are present, others arriving, others not yet born.
 
 using Janim
 

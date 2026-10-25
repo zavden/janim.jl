@@ -1,10 +1,10 @@
-# Galería · 03 — UpdatersExample (docs de Manim CE, adaptado).
+# Gallery · 03 — UpdatersExample (adapted from Manim CE's docs).
 #
 #   julia --project=. examples/gallery/03_updaters.jl
 #
-# Un point_mob orbita por updater temporal; un square lo persigue con un
-# updater de posición. Ambos nacen
-# con su estilo final (un updater re-estampa estilo cada frame).
+# A point_mob orbits through a time-based updater; a square follows it with
+# a position updater. Both start with their final style (an updater
+# reapplies style every frame).
 
 using Janim
 

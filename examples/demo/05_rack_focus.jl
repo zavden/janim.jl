@@ -1,24 +1,24 @@
-# Demo 05 · RACK FOCUS — profundidad de campo POR CAPA, enfocada a mano.
+# Demo 05 · RACK FOCUS — manually focused depth of field PER LAYER.
 #
-# Cinco tarjetas a cinco profundidades, cada una en su capa con un `Dof`. El
-# desenfoque de cada capa se recalcula CADA FRAME a partir de su distancia al
-# plano focal de la cámara:
+# Five cards at five depths, each in its own layer with a `Dof`. Each
+# layer's blur is recalculated EVERY FRAME from its distance to the camera's
+# focal plane:
 #
 #     σ = min(aperture · |d − focus|, max_sigma)
 #
-# y `focus` es un campo de un struct mutable: enfocar es escribir un número.
-# Eso es exactamente lo que hace un foquista, y es lo que Manim no puede
-# hacer porque no tiene capas: todo va a un único framebuffer, y un blur que
-# solo afecte a "lo que está lejos" no tiene dónde aplicarse.
+# and `focus` is a field of a mutable struct: focusing means writing a number.
+# That is exactly what a focus puller does, and what Manim cannot do because
+# it has no layers: everything goes into a single framebuffer, so a blur
+# that only affects "what is far away" has nowhere to apply.
 #
-# De propina, la cámara se mece un poco de lado: como las tarjetas están a
-# distintas z y la cámara es de perspectiva, el PARALAJE sale solo.
+# As a bonus, the camera sways sideways slightly: because the cards have
+# different z coordinates and the camera uses perspective, PARALLAX comes naturally.
 #
 #   julia --project=. examples/demo/05_rack_focus.jl
 
 using Janim
 
-"Una tarjeta: un panel redondeado con una fórmula, colocado en `pos` (con z)."
+"A card: a rounded panel with a formula, placed at `pos` (including z)."
 function card(formula, color, pos)
   panel = RoundedRectangle(
     width = 3.7,
@@ -44,8 +44,8 @@ function construct(scene)
     card(raw"G_{\mu\nu} = 8 \pi G \, T_{\mu\nu}", "#F0A045", Point3f(1.8, 0.8, DEPTHS[4])),
     card(raw"\Delta S \geq 0", "#FF3D8B", Point3f(3.6, 1.7, DEPTHS[5])),
   ]
-  # σ en unidades de escena: 0.23 son ~21 px a 720p, el radio más grande que
-  # el kernel del compositor calcula entero (pedir más solo avisa y recorta)
+  # σ in scene units: 0.23 is ~21 px at 720p, the largest radius the
+  # compositor kernel computes in full (asking for more only warns and truncates)
   dofs = [Dof(; aperture = 0.22, max_sigma = 0.23) for _ in cards]
 
   title = TextMobject(
@@ -56,7 +56,7 @@ function construct(scene)
   to_edge!(title, UP; buff = 0.3)
   fix_in_frame!(title)
 
-  # las capas van de la más lejana a la más cercana: la cercana tapa
+  # layers run from farthest to nearest: the near one covers the others
   layers = [
     Layer(c; effects = [d])
     for (c, d) in zip(reverse(cards), reverse(dofs))
@@ -70,7 +70,7 @@ function construct(scene)
     ),
   )
 
-  # el plano focal a la profundidad z: la cámara mira por -z desde `focal`
+  # the focal plane at depth z: the camera looks along -z from `focal`
   focal = get_focal_distance(scene.camera)
   set_focus(z) = begin
     for d in dofs
@@ -80,7 +80,7 @@ function construct(scene)
   end
   set_focus(DEPTHS[1])
 
-  # la cámara se mece: paralaje entre profundidades, gratis
+  # the camera sways: parallax between depths, for free
   pilot = VGroup()
   add_updater!(pilot, (m, dt) -> begin
     move_to!(scene.frame, Point3f(0.35 * sin(0.4 * scene.t), 0, 0))
@@ -89,7 +89,7 @@ function construct(scene)
   add!(scene, pilot)
 
   wait!(scene, 1.0)
-  # de la más cercana a la más lejana, parando en cada una
+  # from nearest to farthest, stopping at each
   for k in 1:4
     z0, z1 = DEPTHS[k], DEPTHS[k + 1]
     play!(
@@ -99,7 +99,7 @@ function construct(scene)
     )
     wait!(scene, 0.8)
   end
-  # y la vuelta de un tirón
+  # and back in one continuous move
   play!(
     scene,
     UpdateFromAlphaFunc(cards[1], (m, a) -> set_focus(DEPTHS[5] + a * (DEPTHS[1] - DEPTHS[5])));

@@ -1,31 +1,30 @@
-# Ejemplo 10 · EL ATRACTOR DE LORENZ — un millón de partículas con glow.
+# Example 10 · THE LORENZ ATTRACTOR — a million glowing particles.
 #
-# El combo que solo esta biblioteca tiene entero: un `GlowDots` de
-# 100³ partículas cuyo updater MUTA los puntos in place (el idioma de la
-# primitiva: `get_points(dc)` entrega el vector vivo), sobre una capa `:add`
-# con un Bloom suave.
+# The combination only this library offers in full: a `GlowDots` cloud of
+# 100³ particles whose updater MUTATES points in place (the primitive's
+# idiom: `get_points(dc)` returns the live vector), on an `:add` layer
+# with gentle Bloom.
 #
-# La medición que fija la receta: en nubes
-# VOLUMÉTRICAS el glow por fragmento gana en coste (2.7×) y en lectura —
-# la densidad local se ve como brillo. El Bloom va de acento, no de motor:
-# con umbral alto solo enciende el corazón del atractor. En nubes DENSAS
-# sobre una curva es al revés (el alfa satura y el halo lo pone Bloom) —
-# esa es la regla que enseña la lección c1_06/05.
+# The measurement behind the recipe: in VOLUMETRIC clouds, per-fragment
+# glow wins on cost (2.7×) and readability — local density becomes brightness.
+# Bloom is an accent, not the driving effect: with a high threshold it only
+# lights the attractor's core. In DENSE clouds on a curve, the reverse holds
+# (alpha saturates and Bloom supplies the halo) — that is the rule taught
+# by lesson c1_06/05.
 #
-# El color es la condición inicial: cada partícula guarda para siempre la
-# franja z de la que salió (el mapa 3b1b). Ver las bandas mezclarse ES ver
-# la sensibilidad a condiciones iniciales — a los ~8 s el cubo ordenado es
-# mármol veteado.
+# Color is the initial condition: each particle keeps its original z band
+# forever (the 3b1b colormap). Watching the bands mix IS watching sensitivity
+# to initial conditions — at ~8 s the ordered cube becomes veined marble.
 #
 #   julia --project=. examples/scenes/10_lorenz_glow.jl
 
 using Janim
 
 const Σ10, Ρ10, Β10 = 10f0, 28f0, 8f0 / 3f0
-const CENTRO10 = Point3f(0f0, 0f0, 25f0)
-const ESCALA10 = 0.125f0
+const CENTER10 = Point3f(0f0, 0f0, 25f0)
+const SCALE10 = 0.125f0
 
-function _paso_lorenz!(raw::Vector{Point3f}, dt::Float32)
+function _lorenz_step!(raw::Vector{Point3f}, dt::Float32)
     @inbounds for i in eachindex(raw)
         p = raw[i]
         x, y, z = p[1], p[2], p[3]
@@ -38,45 +37,45 @@ end
 function construct(scene)
     reorient!(scene.frame, -50.0, 65.0; height = 9.5)
 
-    # 100³ semillas en un cubo pequeño cerca del atractor
-    lado = 100
-    raw = Point3f[Point3f(0.4 + 1.1i / lado, 0.4 + 1.1j / lado, 19.6 + 1.1k / lado)
-                  for i in 1:lado for j in 1:lado for k in 1:lado]
+    # 100³ seeds in a small cube near the attractor
+    side = 100
+    raw = Point3f[Point3f(0.4 + 1.1i / side, 0.4 + 1.1j / side, 19.6 + 1.1k / side)
+                  for i in 1:side for j in 1:side for k in 1:side]
 
     dc = GlowDots(fill(ORIGIN, length(raw)); radius = 0.024, glow_factor = 2.0)
     set_opacity!(dc, 0.13)
-    # el color ES la condición inicial: la franja z de origen, para siempre
-    # (el mapa 3b1b vía la API pública de gradientes)
-    banda = color_gradient(["#1C758A", "#83C167", "#FFFF00", "#FC6255"], 256)
+    # color IS the initial condition: the original z band, forever
+    # (the 3b1b colormap through the public gradient API)
+    band = color_gradient(["#1C758A", "#83C167", "#FFFF00", "#FC6255"], 256)
     zs = [p[3] for p in raw]
     zlo, zhi = extrema(zs)
-    set_colors!(dc, [banda[1 + round(Int, 255 * (z - zlo) / (zhi - zlo))]
+    set_colors!(dc, [band[1 + round(Int, 255 * (z - zlo) / (zhi - zlo))]
                      for z in zs]; opacity = 0.13)
 
     proyecta!(pts) = @inbounds for i in eachindex(pts)
-        pts[i] = ESCALA10 * (raw[i] - CENTRO10)
+        pts[i] = SCALE10 * (raw[i] - CENTER10)
     end
     proyecta!(get_points(dc))
 
     add_updater!(dc, (m, dt) -> begin
         dt <= 0 && return
         h = Float32(dt) / 4
-        for _ in 1:4                       # 4 subpasos: Lorenz pide dt corto
-            _paso_lorenz!(raw, h)
+        for _ in 1:4                       # 4 substeps: Lorenz needs a small dt
+            _lorenz_step!(raw, h)
         end
         proyecta!(get_points(m))
     end)
 
-    titulo = TextMobject("el atractor de Lorenz — 10⁶ partículas";
+    title = TextMobject("the Lorenz attractor — 10⁶ particles";
                          size = 0.4, color = GREY_A)
-    to_corner!(titulo, UL; buff = 0.35)
-    fix_in_frame!(titulo)
+    to_corner!(title, UL; buff = 0.35)
+    fix_in_frame!(title)
 
     use_composition!(scene, Composition(
         Layer(dc; effects = [Bloom(threshold = 0.6, sigma = 0.09)], blend = :add),
-        Layer(titulo)))
+        Layer(title)))
 
-    wait!(scene, 1.0)                      # el cubo ordenado, un instante
+    wait!(scene, 1.0)                      # the ordered cube, for a moment
     play!(scene, animate(scene.frame, (reorient!, 30.0, 55.0)); run_time = 11.0)
     wait!(scene, 2.0)
 end

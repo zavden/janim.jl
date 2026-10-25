@@ -30,7 +30,7 @@ end
 # ═══════════════════════════════════════════════════════════════════════
 
 function construct_a(scene)
-    title = TextMobject("Tux · big bang por hijos"; size = 0.45, color = GREY_A)
+    title = TextMobject("Tux · big bang by child"; size = 0.45, color = GREY_A)
     to_edge!(title, UP; buff = 0.3)
     tux = SVGMobject(TUX; height = 4.6)
     shift!(tux, 0.2 * DOWN)
@@ -80,7 +80,7 @@ end
 # ═══════════════════════════════════════════════════════════════════════
 
 function construct_b(scene)
-    title = TextMobject("Tux · cirugía de filas de estilo en vivo";
+    title = TextMobject("Tux · live style-row editing";
                         size = 0.45, color = GREY_A)
     to_edge!(title, UP; buff = 0.3)
     tux = SVGMobject(TUX; height = 5.0)
@@ -124,7 +124,7 @@ end
 # ═══════════════════════════════════════════════════════════════════════
 
 function construct_c(scene)
-    title = TextMobject("Tux · capas: glow aditivo + blur animado + zoom";
+    title = TextMobject("Tux · layers: additive glow + animated blur + zoom";
                         size = 0.42, color = GREY_A)
     to_edge!(title, UP; buff = 0.3)
 

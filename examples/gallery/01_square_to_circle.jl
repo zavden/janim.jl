@@ -1,10 +1,10 @@
-# Galería · 01 — SquareToCircle (el «hola mundo» de Manim).
+# Gallery · 01 — SquareToCircle (Manim's “hello world”).
 #
 #   julia --project=. examples/gallery/01_square_to_circle.jl
 #
-# Un square se dibuja, gira 45°, morfa a círculo y se desvanece.
-# KEY_FRAME cae a mitad del Transform: el fotograma captura la
-# interpolación, no solo los estados de reposo.
+# A square is drawn, rotates 45°, morphs into a circle and fades out.
+# KEY_FRAME falls halfway through the Transform: the frame captures
+# interpolation, not just resting states.
 
 using Janim
 

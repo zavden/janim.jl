@@ -1,24 +1,23 @@
-# Demo 07 · LETRAS DE MAR — el título como MÁSCARA de un mundo 3D animado.
+# Demo 07 · SEA LETTERS — the title as a MASK over an animated 3D world.
 #
-# Un `TextMobject` es un mobject como cualquier otro, así que puede ser el
-# recorte de una capa: `crop(mar; inside = palabra)`. Y la capa recortada
-# tiene su PROPIA cámara (`camera =`), inclinada sobre un mar de olas que se
-# mueve por updater con normales analíticas (luz de verdad, no un degradado).
-# Dentro de cada letra hay un render 3D iluminado; el resto de la pantalla no
-# sabe que existe.
+# A `TextMobject` is a mobject like any other, so it can clip a layer:
+# `crop(sea; inside = word)`. And the clipped layer has its OWN camera
+# (`camera =`), tilted over a sea of waves moved by an updater with analytic
+# normals (real lighting, not a gradient). Inside each letter is a lit 3D
+# render; the rest of the screen does not know it exists.
 #
-# El final es el plano clásico de cabecera: la máscara se agranda hasta que
-# el ojo entra por la «I» y aparece el mar entero. La máscara es un mobject,
-# así que ese vuelo es un `animate` cualquiera con un `about_point`.
+# The ending is the classic opening-title shot: the mask grows until the
+# eye enters through the “I” and the whole sea appears. The mask is a
+# mobject, so that flight is an ordinary `animate` with an `about_point`.
 #
-# Manim no tiene máscaras: `TextMobject` solo se puede dibujar, no recortar.
+# Manim has no masks: `TextMobject` can only be drawn, not used to clip.
 #
 #   julia --project=. examples/demo/07_text_mask.jl
 
 using Janim
 
 function construct(scene)
-  # ── el mar: una superficie animada con normales analíticas ──────────
+  # ── the sea: an animated surface with analytic normals ──────────
   X, Y, NU, NV = 12.0, 5.5, 101, 51
   sea = PlaneXY(
     x_range = (-X, X),
@@ -46,7 +45,7 @@ function construct(scene)
   set_color!(sun; color = "#FFB84D")
   move_to!(sun, Point3f(1.5, 5.5, 1.6))
 
-  # la cámara del mar: inclinada, y meciéndose un poco
+  # the sea camera: tilted and swaying slightly
   cam_sea = CameraFrame()
   reorient!(cam_sea, 0.0, 62.0)
   set_frame_height!(cam_sea, 6.0)
@@ -56,7 +55,7 @@ function construct(scene)
     nothing
   end)
 
-  # ── las letras: la RELLENA recorta y no se dibuja; el aro sí ─────────
+  # ── the letters: the FILLED one clips and is not drawn; the rim is ─────────
   word_mask = TextMobject("JANIM"; font = "DejaVu Sans", size = 2.3)
   get_width(word_mask) > FRAME_WIDTH - 1.6 && set_width!(word_mask, FRAME_WIDTH - 1.6)
   set_fill!(word_mask; color = WHITE, opacity = 1.0)
@@ -93,13 +92,13 @@ function construct(scene)
   wait!(scene, 2.5)
   play!(scene, FadeOut(caption); run_time = 0.6)
 
-  # el vuelo: la máscara crece 90× alrededor de la «I» — el ojo entra por
-  # la letra y el mar lo llena todo
+  # the flight: the mask grows 90× around the “I” — the eye enters through
+  # the letter and the sea fills everything
   anchor = get_center(word_mask["I"])
   blowup!(m, k) = scale!(m, k; about_point = anchor)
   dim!(m) = set_stroke!(m; opacity = 0.0)
-  # el aro se agranda Y se apaga en el MISMO animate: dos animaciones sobre un
-  # mobject se pisan (cada una escribe el estado entero), una sola no
+  # the rim grows AND fades in the SAME animate: two animations on one
+  # mobject overwrite each other (each writes the entire state); a single one does not
   play!(
     scene,
     AnimationGroup(

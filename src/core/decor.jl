@@ -13,9 +13,9 @@
 Several lines of text as one mobject:
 
 ```julia
-Paragraph("primera línea",
-          "segunda línea",
-          "y una tercera")
+Paragraph("first line",
+          "second line",
+          "and a third")
 ```
 
 The lines are laid out with [`arrange!`](@ref) and aligned on the edge you
@@ -68,18 +68,18 @@ end
 A bulleted list, with the dots placed for you:
 
 ```julia
-lista = BulletedList("lo primero",
-                     "lo segundo",
-                     "lo tercero")
-play!(scene, LaggedStartMap(FadeIn, lista))
+items = BulletedList("the first item",
+                    "the second item",
+                    "the third item")
+play!(scene, LaggedStartMap(FadeIn, items))
 ```
 
-Each item is a child holding its dot and its text, so `lista[2]` is the whole
+Each item is a child holding its dot and its text, so `items[2]` is the whole
 second bullet — which is what you want when highlighting one line or fading
 the rest.
 
 A blank item (`""`, or only spaces) is an EMPTY child with no dot, so
-`lista[k]` is still item `k`; it leaves the same gap a blank line leaves in a
+`items[k]` is still item `k`; it leaves the same gap a blank line leaves in a
 [`Paragraph`](@ref) — one line box of the font at this `size`, plus one more
 `line_spacing`.
 

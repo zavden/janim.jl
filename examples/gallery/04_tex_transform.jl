@@ -1,9 +1,9 @@
-# Galería · 04 — TexTransformExample (el morf de fórmulas clásico).
+# Gallery · 04 — TexTransformExample (the classic formula morph).
 #
 #   julia --project=. examples/gallery/04_tex_transform.jl
 #
-# Pitágoras despejado: a²+b²=c² → c=√(a²+b²), glyph a glyph (sin
-# fantasmas de subpaths colapsados, alineación por children).
+# Solving Pythagoras for c: a²+b²=c² → c=√(a²+b²), glyph by glyph
+# (no ghosts from collapsed subpaths; alignment by children).
 
 using Janim
 

@@ -1,26 +1,25 @@
-# Ejemplo 11 · CUATRO CÁMARAS, UN MUNDO — la multicámara 3D.
+# Example 11 · FOUR CAMERAS, ONE WORLD — 3D multicamera.
 #
-# El panel clásico de un editor 3D, hecho con la primitiva del compositor:
-# CUATRO capas que comparten el MISMO vector de mobjects, cada una con su
-# `CameraFrame` (`camera =`) y su rectángulo en pantalla (`window =`). No hay
-# copias ni proyecciones falsas: cada vista es un render de verdad, con su
-# z-buffer PROPIO — el satélite que enhebra el toro se esconde detrás del
-# tubo en unas vistas mientras sigue visible en otras, que es exactamente lo
-# que una copia escalada no puede hacer.
+# The classic 3D editor panel, built with the compositor primitive:
+# FOUR layers sharing the SAME vector of mobjects, each with its own
+# `CameraFrame` (`camera =`) and on-screen rectangle (`window =`). No copies
+# or fake projections: each view is a real render with its OWN z-buffer —
+# the satellite threading the torus hides behind the tube in some views
+# while remaining visible in others, exactly what a scaled copy cannot do.
 #
-# Dos reglas que este fichero enseña:
+# Two rules this file teaches:
 #
-#   · el mundo puede estar en las cuatro capas a la vez: los updaters corren
-#     UNA sola vez por frame (la lista viva se deduplica por identidad);
-#   · una ventana con la MISMA forma que el frame de su cámara (16:9 aquí)
-#     muestra la vista entera de esa cámara, sin recorte que adivinar.
+#   · the world can be in all four layers at once: updaters run only ONCE
+#     per frame (the live list is deduplicated by identity);
+#   · a window with the SAME shape as its camera frame (16:9 here)
+#     shows that camera's entire view, with no crop to guess.
 #
 #   julia --project=. examples/scenes/11_multicam_views.jl
 
 using Janim
 
 function construct(scene)
-    # ── el mundo: un toro, sus ejes, y un satélite que lo enhebra ────────
+    # ── the world: a torus, its axes, and a satellite threading it ────────
     torus = Torus(; r1 = 2.0, r2 = 0.55, resolution = (81, 41))
     set_color!(torus; color = "#3F6FB0")
     apply_depth_test!(torus)
@@ -46,7 +45,7 @@ function construct(scene)
 
     world = [torus, axes, sat]
 
-    # ── cuatro cámaras sobre ese mundo ───────────────────────────────────
+    # ── four cameras on that world ───────────────────────────────────
     cam_top = CameraFrame()
     set_frame_height!(cam_top, 7.0)
 
@@ -67,7 +66,7 @@ function construct(scene)
         reorient!(f, -35.0 + 18.0 * sin(0.35 * sway[]), 62.0)
     end)
 
-    # ── el panel: cuatro ventanas 16:9 que tejan el cuadro ───────────────
+    # ── the panel: four 16:9 windows tiling the frame ───────────────
     win(x, y) = begin
         r = Rectangle(
             width = 6.91,
@@ -89,8 +88,8 @@ function construct(scene)
         shift!(t, Point3f(0.18, -0.28, 0))
         t
     end
-    tags = [tag("PLANTA", w_tl), tag("PERSPECTIVA", w_tr),
-            tag("ALZADO", w_bl), tag("PERFIL", w_br)]
+    tags = [tag("TOP", w_tl), tag("PERSPECTIVE", w_tr),
+            tag("FRONT", w_bl), tag("SIDE", w_br)]
 
     use_composition!(scene, Composition(
         Layer(world...; camera = cam_top, window = w_tl),
@@ -101,9 +100,9 @@ function construct(scene)
         background = (0.015f0, 0.02f0, 0.04f0, 1f0),
     ))
 
-    # Todo el movimiento es de updaters: dos vueltas del satélite mientras
-    # la perspectiva se mece. Las otras tres vistas ni se enteran — cada
-    # cámara es suya.
+    # All motion comes from updaters: two satellite orbits while the
+    # perspective sways. The other three views are unaffected — each
+    # has its own camera.
     wait!(scene, 14.0)
 end
 

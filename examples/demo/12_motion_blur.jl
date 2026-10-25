@@ -1,21 +1,20 @@
-# Demo 12 · MOTION BLUR — cada frame es la media de 8 exposiciones.
+# Demo 12 · MOTION BLUR — each frame is the average of 8 exposures.
 #
 #     Scene(construct; motion_blur = 8, shutter = 0.5)
 #
-# No es un difuminado direccional pintado sobre la imagen: el motor avanza
-# el ESTADO de la escena entre sub-exposiciones y promedia (en luz lineal).
-# Así cada objeto se emborrona a lo largo de SU trayectoria —
-# rectas, arcos, giros, movimiento de cámara— y con `shutter = 0.5` (el
-# obturador de 180° del cine) los radios de una rueda rápida se funden en un
-# disco, como en una cámara de verdad.
+# This is not a directional smear painted over the image: the engine advances
+# the scene's STATE between sub-exposures and averages (in linear light).
+# Each object then blurs along ITS trajectory — straight lines, arcs,
+# rotations, camera movement — and with `shutter = 0.5` (cinema's 180°
+# shutter), a fast wheel's spokes merge into a disc, as in a real camera.
 #
-# Tres cosas en un mismo plano: un título que entra a látigo, una rueda que
-# acelera, cuatro partículas en órbita, y al final un barrido de cámara que
-# lo emborrona todo a la vez. Manim no tiene motion blur.
+# Three things in one shot: a title whipping in, an accelerating wheel,
+# four orbiting particles, and finally a camera sweep that blurs everything
+# at once. Manim has no motion blur.
 #
-# NOTA: el motor no admite motion blur dentro del bucle de render: `Scene`
-# con `motion_blur > 1` lanza un error. Esta escena conserva su pie original;
-# para un fotograma borroso suelto está `render_frame_motion`.
+# NOTE: the engine does not support motion blur inside the render loop:
+# `Scene` with `motion_blur > 1` raises an error. This scene keeps its
+# original entry point; use `render_frame_motion` for a single blurred frame.
 #
 #   julia --project=. examples/demo/12_motion_blur.jl
 

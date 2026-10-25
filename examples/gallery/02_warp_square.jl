@@ -1,9 +1,9 @@
-# Galería · 02 — WarpSquare (example_scenes.py de ManimGL).
+# Gallery · 02 — WarpSquare (ManimGL's example_scenes.py).
 #
 #   julia --project=. examples/gallery/02_warp_square.jl
 #
-# El square atraviesa el mapa conforme z ↦ e^z: un Transform hacia una
-# copia deformada con apply_points_function! (el equivalente Janim de
+# The square passes through the conformal map z ↦ e^z: a Transform toward
+# a copy deformed with apply_points_function! (Janim's equivalent of
 # apply_complex_function).
 
 using Janim
@@ -13,7 +13,7 @@ const KEY_FRAME = 1.4
 const KEY_FRAMES = [KEY_FRAME, 0.5, 2.7]
 const RESOLUTION = (640, 360)
 
-function _warpear!(m)
+function _warp!(m)
     apply_points_function!(m; about_point = ORIGIN) do p
         z = exp(complex(p[1], p[2]))
         Point3f(real(z) - 1.2, imag(z), 0)
@@ -21,16 +21,16 @@ function _warpear!(m)
 end
 
 function construct(scene)
-    hacer() = begin
+    make_square() = begin
         c = Square(side_length = 2.0)
         set_stroke!(c; color = YELLOW, width = 4.0)
         set_fill!(c; color = YELLOW, opacity = 0.2)
         c
     end
-    square = hacer()
+    square = make_square()
     play!(scene, FadeIn(square); run_time = 0.6)
-    target = hacer()
-    _warpear!(target)
+    target = make_square()
+    _warp!(target)
     play!(scene, Transform(square, target); run_time = 1.6)
     wait!(scene, 0.6)
 end

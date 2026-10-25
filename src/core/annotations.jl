@@ -695,17 +695,17 @@ function Label(text; buff::Real = 0.15, size::Real = 0.5,
     # a non-string label (`Label(3)`) goes through `string`
     lab = text isa Mobject ? text :
           TextMobject(text isa AbstractString ? String(text) : string(text); size, color)
-    fondo = Rectangle(; width = get_width(lab) + 2buff,
+    back = Rectangle(; width = get_width(lab) + 2buff,
                       height = get_height(lab) + 2buff)
-    set_fill!(fondo; color = background, opacity = background_opacity)
-    set_stroke!(fondo; width = 0.0, opacity = 0.0)
-    marco = Rectangle(; width = get_width(lab) + 2buff,
+    set_fill!(back; color = background, opacity = background_opacity)
+    set_stroke!(back; width = 0.0, opacity = 0.0)
+    border = Rectangle(; width = get_width(lab) + 2buff,
                       height = get_height(lab) + 2buff)
-    set_fill!(marco; opacity = 0.0)
-    set_stroke!(marco; color = box_color, width = stroke_width)
-    move_to!(fondo, get_center(lab))
-    move_to!(marco, get_center(lab))
-    return VGroup(fondo, lab, marco; kw...)
+    set_fill!(border; opacity = 0.0)
+    set_stroke!(border; color = box_color, width = stroke_width)
+    move_to!(back, get_center(lab))
+    move_to!(border, get_center(lab))
+    return VGroup(back, lab, border; kw...)
 end
 
 """
@@ -771,7 +771,7 @@ end
 A heading: the text at the top of the frame with a rule under it.
 
 ```julia
-add!(scene, Title("Teorema de Pitágoras"))
+add!(scene, Title("Pythagorean theorem"))
 Title(raw"\\int_0^1 f"; via = :math, match_underline_width = true)
 ```
 

@@ -43,7 +43,7 @@ wipe!(scene) = remove!(scene, scene.mobjects...)
 
 # ── scene 1 · `intro` — render it alone with  <file>:intro ───────────────
 function intro(scene)
-    title = TextMobject("varias escenas, un fichero"; size = 0.62)
+    title = TextMobject("several scenes, one file"; size = 0.62)
     to_edge!(title, UP; buff = 0.7)
     rule = Line(Point3f(-3.4, 0, 0), Point3f(3.4, 0, 0))
     set_stroke!(rule; color = GREY_B, width = 3.0)
@@ -52,7 +52,7 @@ function intro(scene)
     play!(scene, Write(title); run_time = 1.2)
     play!(scene, ShowCreation(rule); run_time = 0.6)
 
-    tag = TextMobject("esta es «intro»"; size = 0.45, color = YELLOW)
+    tag = TextMobject("this is “intro”"; size = 0.45, color = YELLOW)
     next_to!(tag, rule, DOWN; buff = 0.6)
     play!(scene, FadeIn(tag; shift = 0.3 * UP); run_time = 0.8)
     wait!(scene, 0.4)
