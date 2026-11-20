@@ -52,3 +52,9 @@ Sockets = "1.11.0"
 StaticArrays = "1.9.18"
 Typst_jll = "0.15.0"
 VideoIO = "1.8.0"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

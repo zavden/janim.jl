@@ -74,7 +74,6 @@ const _QUAD_LAYOUT_LABEL = "Janim quad layout"
 const _QUAD_PL_LABEL = "Janim quad pipeline layout"
 const _QUAD_BG_LABEL = "Janim quad bind group"
 const _QUAD_PARAMS_LABEL = "Janim quad params"
-const _QUAD_SAMPLER_LABELS = ("Janim quad sampler nearest", "Janim quad sampler linear")
 const _COMPOSITOR_DEPTH_LABEL = "Janim compositor depth"
 const _REFEREE_LABEL = "Janim referee target"
 const _VS_QUAD = "vs_quad"
@@ -106,7 +105,7 @@ end
 The compositor's state: the seven slots as `rgba16float`
 surfaces (scratchA, mask, layer, tmp, haloA, haloB, window) followed by the
 accumulator pairs per recursion depth, the z-buffer every content pass
-attaches, the layer slot's multisample twin, the two samplers, the one
+attaches, the layer slot's multisample twin, the quad samplers, the one
 bind group layout of every quad pass and its pipeline layout, the modules
 and pipelines by entry point and destination format, the bind groups by
 the textures they tie, the parameter ring, the referee's `rgba8unorm`
@@ -121,8 +120,7 @@ mutable struct GPUCompositor
     depth::WGPUTexture
     depth_view::WGPUTextureView
     ms::Union{Nothing,GPUTarget}
-    sampler_nearest::WGPUSampler
-    sampler_linear::WGPUSampler
+    samplers::Dict{Tuple{Bool,Bool},WGPUSampler}      # (linear filtering, repeat addressing)
     layout::WGPUBindGroupLayout
     pipeline_layout::WGPUPipelineLayout
     modules::Dict{Symbol,WGPUShaderModule}
@@ -140,10 +138,13 @@ mutable struct GPUCompositor
     closed::Bool
 end
 
-"A sampler with `filter` and REPEAT on both axes."
-function _quad_sampler(gpu::GPU, filter, label::String)
+"Create a compositor sampler with the same addressing on both image axes."
+function _quad_sampler(gpu::GPU, linear::Bool, repeat::Bool)
+    filter = linear ? WGPUFilterMode_Linear : WGPUFilterMode_Nearest
+    address = repeat ? WGPUAddressMode_Repeat : WGPUAddressMode_ClampToEdge
+    label = "Janim quad $(linear ? "linear" : "nearest") $(repeat ? "repeat" : "clamp-to-edge")"
     sdesc = Ref(WGPUSamplerDescriptor(C_NULL, _sv(label),
-                                      WGPUAddressMode_Repeat, WGPUAddressMode_Repeat,
+                                      address, address,
                                       WGPUAddressMode_ClampToEdge, filter, filter,
                                       WGPUMipmapFilterMode_Nearest,
                                       0f0, 32f0, WGPUCompareFunction_Undefined, 1))
@@ -183,7 +184,7 @@ end
     setup_compositor(gpu, width, height; samples = 0) → GPUCompositor
 
 A compositor on `gpu`: the seven slots, the depth, the multisample
-twin when `samples > 0`, the samplers, the layouts, the ring. Pipelines,
+twin when `samples > 0`, the layouts and the ring. Samplers, pipelines,
 modules, bind groups and accumulators are made on first use.
 """
 function setup_compositor(gpu::GPU, width::Int, height::Int; samples::Int = 0)
@@ -199,12 +200,11 @@ function setup_compositor(gpu::GPU, width::Int, height::Int; samples::Int = 0)
     depth_view = wgpuTextureCreateView(depth, C_NULL)
     ms = samples > 1 ? create_target(gpu, width, height; depth = true, samples,
                                      format = WGPUTextureFormat_RGBA16Float) : nothing
-    s_near = _quad_sampler(gpu, WGPUFilterMode_Nearest, _QUAD_SAMPLER_LABELS[1])
-    s_lin = _quad_sampler(gpu, WGPUFilterMode_Linear, _QUAD_SAMPLER_LABELS[2])
+    samplers = Dict{Tuple{Bool,Bool},WGPUSampler}()
     layout = _quad_layout(gpu)
     pl = _pipeline_layout(gpu, [layout], _QUAD_PL_LABEL)
     params = ParamArena{QuadParams}(gpu, _QUAD_PARAMS_LABEL; capacity = _QUAD_RING_SLOTS)
-    cg = GPUCompositor(gpu, width, height, samples, slots, depth, depth_view, ms, s_near, s_lin,
+    cg = GPUCompositor(gpu, width, height, samples, slots, depth, depth_view, ms, samplers,
                        layout, pl, Dict{Symbol,WGPUShaderModule}(), Dict{Symbol,Int}(),
                        Dict{Tuple{Symbol,WGPUTextureFormat},WGPURenderPipeline}(),
                        Dict{Tuple{WGPUTextureView,WGPUTextureView,WGPUSampler},WGPUBindGroup}(),
@@ -250,8 +250,8 @@ function close_compositor!(cg::GPUCompositor; targets::Bool = true)
     _release!(cg.params)
     wgpuPipelineLayoutRelease(cg.pipeline_layout)
     wgpuBindGroupLayoutRelease(cg.layout)
-    wgpuSamplerRelease(cg.sampler_linear)
-    wgpuSamplerRelease(cg.sampler_nearest)
+    foreach(wgpuSamplerRelease, values(cg.samplers))
+    empty!(cg.samplers)
     if targets
         cg.referee === nothing || close_target!(cg.referee)
         cg.ms === nothing || close_target!(cg.ms)
@@ -462,7 +462,12 @@ function _quad_view!(cg::GPUCompositor, rv::GPURenderVM, entry::Symbol, view::WG
     _has_room(cg.params) || _flush!(cg, rv)
     k = _push!(cg.params, params)
     pipe = _quad_pipeline!(cg, entry, format)
-    bg = _quad_bind_group!(cg, va, vb, linear ? cg.sampler_linear : cg.sampler_nearest)
+    # Built-ins filter a finite camera image. Registered shaders retain repeat addressing.
+    repeat = haskey(_USER_WGSL, entry)
+    sampler = get!(cg.samplers, (linear, repeat)) do
+        _quad_sampler(cg.gpu, linear, repeat)
+    end
+    bg = _quad_bind_group!(cg, va, vb, sampler)
     color = [WGPURenderPassColorAttachment(C_NULL, view, WGPU_DEPTH_SLICE_UNDEFINED, WGPUTextureView(C_NULL),
                                            WGPULoadOp_Clear, WGPUStoreOp_Store, WGPUColor(0.0, 0.0, 0.0, 0.0))]
     desc = Ref(WGPURenderPassDescriptor(C_NULL, _EMPTY_SV, length(color), pointer(color), C_NULL,

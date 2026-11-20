@@ -115,6 +115,10 @@ as the track matte for this one.
 
 ## Blur and glow
 
+Built-in effects sample the nearest edge texel when a filter reaches outside
+the layer image. A blur or bloom touching one side stays on that side.
+Custom shaders registered with `effect_shader!` use repeat addressing.
+
 ```julia
 Blur(σ; in_pixels = false)                  # Gaussian, σ in scene units
 BoxBlur(radius)                             # one H+V pass; 3 chained ≈ Gaussian
