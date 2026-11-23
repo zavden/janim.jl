@@ -135,6 +135,10 @@ Wiggle(m; scale_value = 1.1, n_wiggles = 6)
 ```
 
 These end where they started, so nothing needs undoing afterwards.
+[`Wiggle`](@ref) restarts every frame from the starting pose, for every member
+with points (a surface or an image as well as a path), and its swell moves
+points only, so no scale side effect (a [`DecimalNumber`](@ref)'s size) is
+left behind. [`Rotate`](@ref) restarts the same way.
 
 ## Motion
 

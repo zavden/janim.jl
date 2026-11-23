@@ -149,8 +149,12 @@ end
     Wiggle(m; scale_value=1.1, rotation_angle=0.01·TAU, n_wiggles=6, run_time=2)
 
 Shake to draw the eye without moving anything permanently: the mobject grows
-slightly (there_and_back) while rocking `n_wiggles` times. Points come from
-the START state every frame, so the wiggle leaves nothing behind.
+slightly (there_and_back) while rocking `n_wiggles` times. Every frame starts
+again from the START state, for every member with points (a surface or an
+image as well as a path), and the swell moves points only: no scale side
+effect (a [`DecimalNumber`](@ref)'s size, a [`DotCloud`](@ref)'s radii, a
+stroke your own shape thickens in its `scale!`) runs, so the wiggle leaves
+nothing behind.
 """
 mutable struct Wiggle <: Animation
     base::AnimBase
@@ -172,14 +176,29 @@ begin!(w::Wiggle) = (w.base.starting_mobject = copy(w.base.mobject);
 "The wiggle's oscillator: |sin(n·π·t)| — n full swings over the run."
 _wiggle(t::Real, n::Int) = sin(n * PI * t)
 
+# The swell of a Wiggle: every point array of `m`'s family scaled by `s` about
+# `c`, and nothing else. `scale!` would also run the members' scale side
+# effects (a DecimalNumber's `size`, a DotCloud's radii, a shape whose own
+# `scale!` thickens its stroke), which no point restore undoes: they compounded
+# once per frame and outlived the animation (a number's size 0.6 → 9.8 and a
+# stroke 4 → 229 in a 30-frame wiggle). For a path the points move exactly as
+# `scale!` moves them.
+_swell!(m::Union{VMobject,_Wrapper}, s::Float32, c::Point3f) =
+    apply_points_function!(p -> s * p, m; about_point = c, works_on_bounding_box = true)
+_swell!(g::Group, s::Float32, c::Point3f) = (foreach(m -> _swell!(m, s, c), g.submobjects); g)
+_swell!(m::Mobject, s::Float32, c::Point3f) = (_apply_leaf_points!(p -> s * p, m, c); m)
+
 function interpolate!(w::Wiggle, alpha::Real)
+    # every frame starts again from the starting pose, every member with points
     for (sub, from) in w.pairs
-        sub isa VMobject && from isa VMobject && set_points!(sub, get_points(from))
+        _restore_points!(sub, from)
     end
     a = w.base.rate_func(clamp(alpha, 0, 1))
     mob = w.base.mobject
     center = get_bounding_box_point(w.base.starting_mobject, ORIGIN)
-    scale!(mob, 1 + (w.scale_value - 1) * there_and_back(a); about_point = center)
+    # a passing pose that ends where it began: its swell moves points only
+    s = Float32(max(1 + (w.scale_value - 1) * there_and_back(a), 1e-8))
+    _swell!(mob, s, center)
     rotate!(mob, w.rotation_angle * _wiggle(a, w.n_wiggles); about_point = center)
     return w
 end

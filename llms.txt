@@ -306,6 +306,12 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   GrowFromEdge/GrowArrow, SpinInFromNothing, ShrinkToCenter, and
   UpdateFromAlphaFunc(m, (m, α) -> …) as the generic escape valve (it takes
   no snapshot, so it also drives a Surface).
+- Wiggle(m; scale_value=1.1, rotation_angle=0.01TAU, n_wiggles=6) and
+  Rotate/Rotating restart every frame from the starting pose, for every member
+  with points (a Surface, an ImageMobject, a DotCloud as well as a path), and
+  Wiggle's swell moves points only: no scale side effect (a DecimalNumber's
+  size, a DotCloud's radii, a stroke your shape's own scale! thickens)
+  survives it.
 - DrawCurvedArrow(start, stop; path_arc, tip_start_scale, tip_reveal_portion,
   arrow kwargs...) — Janim only, neither engine has it. A curved arrow that is
   DRAWN, not scaled: the head rides the leading end at full size along the

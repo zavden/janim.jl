@@ -133,6 +133,31 @@ function _families(mobs::Mobject...)
     return [Tuple(f[i] for f in fams) for i in 1:n]
 end
 
+"""
+Put `dst`'s points back to those of `src`, its copy taken at `begin!`. Every
+member that HAS points comes back, not only the paths: a surface's vertices
+and normal points, an image's corners, a cloud's centres. [`Rotating`](@ref)
+and [`Wiggle`](@ref) restart every frame from the starting pose, and a member
+left out takes each frame's turn ON TOP of the last one: a sphere in a group
+ended 1.8 units off after `Rotate(group, PI / 2)`, 20 after a `Wiggle`. GL
+restores every member too (`rotation.py:31`). A member without points (a
+`Group` node, a `ValueTracker`) has nothing to restore.
+"""
+_restore_points!(dst::VMobject, src::VMobject) = set_points!(dst, get_points(src))
+_restore_points!(dst::DotCloud, src::DotCloud) = set_points!(dst, get_points(src))
+_restore_points!(dst::ImageMobject, src::ImageMobject) = (copyto!(dst.points, src.points); dst)
+function _restore_points!(dst::Surface, src::Surface)
+    copyto!(dst.points, src.points)
+    copyto!(dst.d_normal_points, src.d_normal_points)
+    return dst
+end
+function _restore_points!(dst::TexturedSurface, src::TexturedSurface)
+    copyto!(dst.points, src.points)
+    copyto!(dst.d_normal_points, src.d_normal_points)
+    return dst
+end
+_restore_points!(::Mobject, ::Mobject) = nothing
+
 # ═══════════════════════════════════════════════════════════════════════
 # Transform — the heart of it (transform.py:54)
 # ═══════════════════════════════════════════════════════════════════════

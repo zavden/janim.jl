@@ -262,8 +262,10 @@ function interpolate!(r::Rotating, alpha::Real)
     mob = r.base.mobject
     # restore the start, then rotate the WHOLE mobject once: rotating each
     # member separately about its own centre would tear the group apart.
-    for (i, (sub, from)) in enumerate(r.pairs)
-        sub isa VMobject && from isa VMobject && set_points!(sub, get_points(from))
+    # (every member with points: a surface or an image left out would take
+    # each frame's turn on top of the last one)
+    for (sub, from) in r.pairs
+        _restore_points!(sub, from)
     end
     theta = _sub_alpha(r.base, alpha, 1, max(n, 1)) * r.angle
     about = r.about_point === nothing ?
