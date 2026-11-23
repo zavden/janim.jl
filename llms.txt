@@ -112,6 +112,13 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   `b` may be mobjects: their edges are used. CAREFUL with Dot: it fixes
   fill_color=WHITE itself, so `color=` is swallowed — write
   `Dot(p; fill_color = BLUE)`. GL does the same; only CE honours `color` there.
+- Braces: Brace(m, DOWN; buff=0.2, sharpness=2) is ManimCE's brace path (two
+  curls, a tip, straight runs that grow with the span; 0.273 deep at any
+  span), FILLED by `color` with no outline unless `stroke_width`, and no
+  LaTeX. `m` is measured, never moved. get_tip(br), get_direction(br),
+  get_tex(br, "n-1"); BraceLabel(m, "text", DOWN), BraceText (the label as a
+  formula), BraceBetweenPoints(p1, p2), LineBrace(line). The old
+  `thickness`/`tip_length` keywords are gone: an ArgumentError says so.
 - Arrow and line variants: VectorMobject(direction) (an Arrow from the ORIGIN,
   buff 0 — Manim's `Vector`, renamed because Base.Vector is Array{T,1}),
   DoubleArrow / CurvedDoubleArrow (a VGroup of two halves meeting in the

@@ -74,7 +74,7 @@ not with a literal last point.
 ## Annotations
 
 ```julia
-Brace(m, direction = DOWN; buff = 0.2)
+Brace(m, direction = DOWN; buff = 0.2, sharpness = 2)
 BraceLabel(m, text, direction = DOWN; buff = 0.2, label_buff = 0.15)
 SurroundingRectangle(m; buff = 0.1, color = YELLOW, stroke_width = 2)
 BackgroundRectangle(m; color = BLACK, opacity = 0.75, buff = 0.1)
@@ -87,9 +87,12 @@ RightAngle(line1, line2; length = 0.4)
 ```
 
 These MEASURE the thing they annotate, so they are placed by giving them the
-mobject rather than coordinates. [`DashedVMobject`](@ref) dashes any path, not
-just a straight one. [`angle_value`](@ref) reads an [`Angle`](@ref) back as a
-number, and [`line_intersection`](@ref) finds where two lines cross.
+mobject rather than coordinates. [`Brace`](@ref) is ManimCE's brace path, built
+without LaTeX: its curls keep their shape at any span, `sharpness` (CE's, 2 by
+default) tightens them, and `color` fills it. [`DashedVMobject`](@ref) dashes
+any path, not just a straight one. [`angle_value`](@ref) reads an
+[`Angle`](@ref) back as a number, and [`line_intersection`](@ref) finds where
+two lines cross.
 
 ## Groups
 

@@ -56,3 +56,4 @@ end
 end
 
 include("test_partial_tips.jl")
+include("test_brace.jl")

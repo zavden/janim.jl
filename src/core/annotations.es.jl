@@ -5,55 +5,143 @@
 # divergence:
 #
 #   manimlib's Brace is `Tex("\\underbrace{\\qquad}")` — a LaTeX call to draw
-#   a bracket. We build it as a NATIVE STRETCHABLE PATH (fixed tips, scalable
-#   body). Two reasons: it removes a LaTeX dependency from something that is
-#   pure geometry, and a stretched glyph thins its strokes while a built path
-#   keeps them even.
+#   a bracket. Ours is ManimCE's brace instead: CE's own SVG path (two curls,
+#   a tip, straight runs that grow with the span), read by the SVG path reader
+#   this engine already has. It removes a LaTeX dependency from something that
+#   is pure geometry, and where a stretched glyph distorts its curls, CE's path
+#   only lengthens its runs.
+
+# ManimCE's brace path (MIT; Copyright (c) the Manim Community Developers), as
+# CE's Brace writes it: an outline with two curls and a tip, in SVG coordinates
+# (y grows downwards). `{0}` and `{1}` are the straight runs, +run and -run;
+# with no run the path is `_BRACE_MIN_WIDTH` wide.
+const _BRACE_PATH =
+    "m0.01216 0c-0.01152 0-0.01216 6.103e-4 -0.01216 0.01311v0.007762c0.06776 " *
+    "0.122 0.1799 0.1455 0.2307 0.1455h{0}c0.03046 3.899e-4 0.07964 0.00449 " *
+    "0.1246 0.02636 0.0537 0.02695 0.07418 0.05816 0.08648 0.07769 0.001562 " *
+    "0.002538 0.004539 0.002563 0.01098 0.002563 0.006444-2e-8 0.009421-2.47e-" *
+    "5 0.01098-0.002563 0.0123-0.01953 0.03278-0.05074 0.08648-0.07769 0.04491" *
+    "-0.02187 0.09409-0.02597 0.1246-0.02636h{0}c0.05077 0 0.1629-0.02346 " *
+    "0.2307-0.1455v-0.007762c-1.78e-6 -0.0125-6.365e-4 -0.01311-0.01216-0.0131" *
+    "1-0.006444-3.919e-8 -0.009348 2.448e-5 -0.01091 0.002563-0.0123 0.01953-" *
+    "0.03278 0.05074-0.08648 0.07769-0.04491 0.02187-0.09416 0.02597-0.1246 " *
+    "0.02636h{1}c-0.04786 0-0.1502 0.02094-0.2185 0.1256-0.06833-0.1046-0.1706" *
+    "-0.1256-0.2185-0.1256h{1}c-0.03046-3.899e-4 -0.07972-0.004491-0.1246-0.02" *
+    "636-0.0537-0.02695-0.07418-0.05816-0.08648-0.07769-0.001562-0.002538-" *
+    "0.004467-0.002563-0.01091-0.002563z"
+const _BRACE_MIN_WIDTH = 0.90552
+# The path has the same commands at every span (a run of zero is still an `h`),
+# so its point count and the index of its tip are constants: the tip is the
+# point nearest the bottom centre of the path's box, CE's `_tip_point_index`
+# (test/test_brace.jl recomputes both).
+const _BRACE_NPOINTS = 87
+const _BRACE_TIP = 25
 
 """
-    Brace(m, direction=DOWN; buff=0.2, color=WHITE, stroke_width=0,
-          thickness=0.18, tip_length=0.3)
+    Brace(m, direction = DOWN; buff = 0.2, sharpness = 2, color = WHITE,
+          fill_opacity = 1, stroke_width = 0)
 
-A curly brace spanning `m`'s extent along `direction`.
+ManimCE's curly brace beside `m`, its tip pointing along `direction`: a filled
+path, no LaTeX.
 
-Built as a path in five pieces: two end curls, two straight arms and a middle
-spike. Only the ARMS grow with the span, so the curls keep their shape at any
-width — the thing a stretched LaTeX glyph gets wrong.
+```julia
+llave = Brace(formula, DOWN)
+Brace(caja, RIGHT; buff = 0.1, color = YELLOW)
+Brace(barra, DOWN; sharpness = 1)        # rounder curls, a blunter tip
+```
+
+The path, its stretch and its placement are CE's (measured against CE 0.22 in
+`test/test_brace.jl`). It spans `m`'s extent across `direction`, its open side
+sits `buff` away from `m`, and it is 0.273 deep whatever the span. The path is
+laid out `sharpness` times longer than the span and squeezed back: 2 (CE's
+default) gives tight curls and a sharp tip, the same at every span from about
+0.45 up; 1 keeps the path's own proportions. A span shorter than that squeezes
+the whole path, curls included.
+
+`color` FILLS it; there is no outline unless `stroke_width` asks for one. Any
+other keyword is a style keyword of [`VMobject`](@ref) (`z_index`, `key`, …).
+`m` is measured, never moved: CE turns it so that `direction` points down and
+back again, Janim measures a turned copy.
 """
-function Brace(m::Mobject, direction = DOWN; buff::Real = 0.2, color = WHITE,
-               thickness::Real = 0.18, tip_length::Real = 0.3,
-               stroke_width::Real = 0.0)
+function Brace(
+    m::Mobject,
+    direction = DOWN;
+    buff::Real = 0.2,
+    sharpness::Real = 2.0,
+    color = WHITE,
+    fill_opacity::Real = 1.0,
+    stroke_width::Real = 0.0,
+    kw...,
+)
+    for old in (:thickness, :tip_length)
+        haskey(kw, old) && throw(
+            ArgumentError(
+                "Brace does not take `$old` any more: it is ManimCE's brace path, " *
+                "0.273 deep at any span. `sharpness` shapes its curls and tip, " *
+                "`buff` sets its distance from the mobject.",
+            ),
+        )
+    end
+    s = Float64(sharpness)
+    s > 0 || throw(ArgumentError("Brace: sharpness must be positive, got $sharpness"))
     d = Point3f(direction)
-    # the span is measured PERPENDICULAR to the brace's direction
-    perp = Point3f(-d[2], d[1], 0)
-    span = abs(get_width(m) * perp[1]) + abs(get_height(m) * perp[2])
-    span = max(Float64(span), 4 * Float64(tip_length))
+    norm(d) > 0 || throw(ArgumentError("Brace: the direction is zero, so the brace points nowhere"))
+    # CE turns the scene so that `direction` points DOWN, measures `m` there,
+    # lays the brace under it and turns both back; here a turned COPY is
+    # measured, so `m` stays put. (atan in Float32, as Janim.py's: a DOWN
+    # brace turns by π − Float32(π) = −8.7e-8, far below the Float32 points.)
+    angle = π - Float64(atan(d[1], d[2]))
+    turned = rotate!(copy(m), -angle; about_point = ORIGIN)
+    left = get_corner(turned, DL)
+    right = get_corner(turned, DR)
+    width = Float64(right[1]) - Float64(left[1])
+    # 1e-6: the float32 noise of a span that is not there
+    if !(width > 1e-6)
+        shown = Tuple(round.(Float64.(d); digits = 3))
+        throw(
+            ArgumentError(
+                "Brace: the mobject has no extent across the direction $shown, " *
+                "so there is nothing to span",
+            ),
+        )
+    end
+    run = max(0.0, (width * s - _BRACE_MIN_WIDTH) / 2)
 
-    t = Float64(thickness)
-    tip = Float64(tip_length)
-    half = 0.5 * span
-    arm = half - tip                       # what is left for the straight part
-
-    # profile in a local frame: x along the span, y away from the mobject
-    outer = Point3f[
-        Point3f(-half, 0, 0),
-        Point3f(-half + tip, -t, 0),
-        Point3f(-tip, -t, 0),
-        Point3f(0, -2t, 0),                # the spike
-        Point3f(tip, -t, 0),
-        Point3f(half - tip, -t, 0),
-        Point3f(half, 0, 0),
+    br = vmob(:Brace; kw...)       # tagged, so get_tip/get_tex dispatch on it
+    # CE flips the SVG path upright and measures the box of its own points:
+    # the anchors and the CUBIC control points. Every cubic becomes two
+    # quadratics here, whose handles reach 3.5e-4 past that box, so the box is
+    # taken from the control points as the reader meets them.
+    x0 = Ref(Inf)
+    x1 = Ref(-Inf)
+    y0 = Ref(Inf)
+    y1 = Ref(-Inf)
+    upright = function (x, y)
+        x0[] = min(x0[], x)
+        x1[] = max(x1[], x)
+        y0[] = min(y0[], -y)
+        y1[] = max(y1[], -y)
+        return Point3f(x, -y, 0)
+    end
+    path = replace(_BRACE_PATH, "{0}" => string(run), "{1}" => string(-run))
+    _path_data!(br, path, upright)
+    # stretch the span onto `m`'s, open side `buff` below its bottom edge
+    k = width / (x1[] - x0[])
+    lx = Float64(left[1])
+    ly = Float64(left[2]) - Float64(buff)
+    lz = Float64(left[3])
+    pts = Point3f[
+        Point3f(
+            lx + (Float64(p[1]) - x0[]) * k,
+            ly + (Float64(p[2]) - y1[]),
+            lz,
+        )
+        for p in br.points
     ]
-    br = vmob(:Brace)          # tagged, so get_tip/get_tex dispatch on it
-    set_points_as_corners!(br, outer)
-    set_stroke!(br; color, width = max(stroke_width, 3.0))
-    set_fill!(br; opacity = 0)
-
-    # into place: rotate the local frame onto `direction`, then push it out
-    θ = atan(d[2], d[1]) + PI / 2
-    rotate!(br, θ)
-    move_to!(br, get_bounding_box_point(m, d))
-    shift!(br, Float32(buff + 2t) * d)
+    set_points!(br, pts)
+    rotate!(br, angle; about_point = ORIGIN)
+    set_fill!(br; color, opacity = fill_opacity)
+    set_stroke!(br; color, width = stroke_width)
     return br
 end
 
@@ -80,7 +168,8 @@ end
 A `Brace` with its label already placed outside it. Returns a VGroup, so
 `brace_label[1]` is the brace and `[2]` the text. `via` is the label's route:
 `:text` (FreeType), or `:math`, `:latex`, `:typst`, `:auto` for a [`Tex`](@ref)
-by that route.
+by that route. Any other keyword (`sharpness`, `fill_opacity`, …) goes to the
+[`Brace`](@ref), and `color` paints both.
 """
 function BraceLabel(m::Mobject, text::AbstractString, direction = DOWN;
                     buff::Real = 0.2, label_buff::Real = 0.15,
@@ -94,18 +183,26 @@ end
 """
     get_tip(br) → Point3f
 
-The point of the brace — the spike, wherever the brace was turned to.
+The point of the brace — its tip anchor, wherever the brace was turned to.
 
 ManimGL reads it by index too, with the comment that it is "very specific to
 the LaTeX representation of a brace, but it's the only way I can think of"
-(`brace.py:81`). Ours is not LaTeX but seven corners, and the spike is the
-middle one by construction, so the middle POINT of the path is it — an index
-that survives every rotation, shift and scale, which is what the question
-needs.
+(`brace.py:81`), and CE 0.22 keeps the index of the point nearest the bottom
+of its upright path. Ours is CE's path with the same commands at every span,
+so that index is a constant of the path — one that survives every rotation,
+shift and scale, which is what the question needs. A brace whose points were
+replaced by a different number of them (`become!` into another shape) has no
+tip any more, and says so.
 """
 function get_tip(br::VMobject{:Brace})
     has_points(br) || throw(ArgumentError("get_tip: this brace has no points"))
-    return br.points[(length(br.points) + 1) ÷ 2]
+    length(br.points) == _BRACE_NPOINTS || throw(
+        ArgumentError(
+            "get_tip: this brace's points were replaced ($(length(br.points)) " *
+            "instead of $_BRACE_NPOINTS), so its tip is no longer known",
+        ),
+    )
+    return br.points[_BRACE_TIP]
 end
 
 """
@@ -642,26 +739,30 @@ still applies.
 BraceText(m::Mobject, text::AbstractString, direction = DOWN; kw...) =
     BraceLabel(m, text, direction; via = :math, kw...)
 
-# ArcBrace (Manim CE) is NOT here, and the reason is the render, not the maths.
+# ArcBrace (Manim CE) is NOT here, and the reason was the render, not the maths.
 #
-# It can be built and it WORKS by every number: a straight brace as long as the
-# arc, bent by mapping x to arc length and y to distance from the centre, with
-# every point landing between r + buff and r + buff + thickness — measured,
-# 2.38 to 2.74 around a radius-2 arc. It hugs the arc from outside, exactly as
-# asked.
+# It could be built and it WORKED by every number: a straight brace as long as
+# the arc, bent by mapping x to arc length and y to distance from the centre,
+# with every point landing between r + buff and r + buff + thickness —
+# measured, 2.38 to 2.74 around a radius-2 arc. It hugged the arc from outside,
+# exactly as asked.
 #
-# It just does not LOOK like a brace. A brace is seven anchors (two curls, two
-# arms, the spike), and seven points spread over a quarter circle read as a
-# polygon. Subdividing to 31 points before bending helps and is still not
-# enough: the curls flatten and the spike disappears, so what arrives on
-# screen is an irregular outline rather than a curly brace. It fails the only
-# question no numeric check asks: can you see it?
+# It just did not LOOK like a brace. That brace was seven anchors (two curls,
+# two arms, the spike), and seven points spread over a quarter circle read as
+# a polygon. Subdividing to 31 points before bending helped and was still not
+# enough: the curls flattened and the spike disappeared, so what arrived on
+# screen was an irregular outline rather than a curly brace. It failed the
+# only question no numeric check asks: can you see it?
 #
-# What it would take: build the brace's profile
-# DIRECTLY in polar coordinates instead of bending a straight one, so the
-# curls keep their shape at any sweep — the same reasoning that made Janim's
-# Brace a five-piece path instead of a stretched LaTeX glyph (see the note at
-# the top of this file). That is a new construction, not a composition.
+# Brace is now CE's own path, 87 points whose curls are CE's cubics (two
+# quadratics each here), and CE's ArcBrace bends exactly that path. The
+# objection above was measured on the seven-anchor brace and has not been
+# measured again on this one.
+#
+# If bending still does not read as a brace, the other way is to build the
+# profile DIRECTLY in polar coordinates instead of bending a straight one, so
+# the curls keep their shape at any sweep. That is a new construction, not a
+# composition.
 #
 # Two things worth knowing if it is attempted:
 #   · `apply_points_function!` applies f RELATIVE to the mobject's own centre

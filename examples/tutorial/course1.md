@@ -57,7 +57,7 @@ Run any of them with
 | Lesson | What it teaches | The thing worth remembering |
 |---|---|---|
 | `01_useful_methods.jl` | `next_to!`, `align_to!`, `arrange!`, `arrange_in_grid!`, `surround!` | `to_edge!` uses the NOMINAL frame, so zooming does not move it |
-| `02_useful_mobjects.jl` | the shape zoo, annotations, matrices and tables | `Brace` is a native path, not `Tex("\\underbrace")` |
+| `02_useful_mobjects.jl` | the shape zoo, annotations, matrices and tables | `Brace` is CE's brace path, native, not `Tex("\\underbrace")` |
 | `03_useful_animations.jl` | `Indicate`, `Flash`, `Circumscribe`, `FocusOn`, `Wiggle`, the growers | `Uncreate`/`Unwrite` hand the mobject back INTACT |
 | `04_extending_janim.jl` | the four extension seams — Manim's "plugins" | there is no plugin registry: a plugin is a package that adds methods |
 
