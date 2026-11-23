@@ -39,6 +39,10 @@ narrated vocabulary — `Circle`, `Transform`, `play!`, `next_to!`,
 - The fonts your scenes ask for. The examples use DejaVu Sans.
 - Optional: **`latex` and `dvisvgm`** on the `PATH`, only for
   `Tex(…; via = :latex)`.
+- Optional: **`pygmentize`** (Pygments) on the `PATH`, only for `Code`
+  (`pipx install pygments`, `brew install pygments`, or the distribution's
+  `python3-pygments`), with a monospace font: DejaVu Sans Mono, Menlo,
+  Consolas, Liberation Mono, Noto Sans Mono or Courier New.
 
 `ffmpeg`, Typst, FreeType and the WebGPU library come with the Julia
 dependencies.

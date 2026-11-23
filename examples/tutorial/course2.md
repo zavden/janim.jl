@@ -83,6 +83,9 @@ Fourteen lessons: the mechanisms behind the API, and how to add your own.
 | `MathTex(r"x^2")` / `Tex(...)` | `Tex(raw"x^2")` |
 | `t2c={"word": YELLOW}` | `t2c = Dict("word" => YELLOW)` |
 | `Matrix([[1,2],[3,4]])` | `MatrixMobject([1 2; 3 4])` |
+| `Code(code_string=s, language="python")` | `Code(code_string = s, language = "python")` — needs `pygmentize` (1.3.8) |
+| `code.code_lines`, `code.line_numbers`, `code.background` | `get_code_lines(code)`, `get_line_numbers(code)`, `get_background(code)` |
+| `Code.get_styles_list()`, `Code.get_pygments_style(name)` | `get_styles_list(Code)`, `get_pygments_style(Code, name)` |
 | `Axes(x_range=[-3,3,1])` | `Axes((-3.0, 3.0, 1.0), …)` |
 | `axes.plot(f)` / `axes.c2p(x, y)` | `plot(ax, f)` / `c2p(ax, x, y)` |
 | `ImageMobject("f.png")` | `ImageMobject("f.png")` — or from a Julia matrix |
@@ -120,7 +123,7 @@ Fourteen lessons: the mechanisms behind the API, and how to add your own.
 | `ZoomedScene` | **surpassed**: `Layer(…; camera = zoom, window = display)` is a real second render (2.3.2) |
 | `MovingCameraScene`, `ThreeDScene` | not needed: every `Scene`'s camera is animatable |
 | `TransformMatchingShapes` | not provided — a fuzzy shape matcher is a project of its own |
-| `Code`, `Table.get_highlighted_cell`, `BarChart` | not ported; `Table` covers the grid, the rest is composition |
+| `Table.get_highlighted_cell`, `BarChart` | not ported; `Table` covers the grid, the rest is composition |
 
 ### Names that collide — yours shadow Janim's, silently
 

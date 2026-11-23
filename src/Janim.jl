@@ -112,6 +112,7 @@ include("scene/macros.jl")        # @scene/@play/@wait — the receiver, gone
 # text and math — font outlines → quadratic VMobjects
 include("text/tex_labelling.jl")   # ManimGL's string labelling (the parser)
 include("text/text.jl")
+include("text/code.jl")            # ManimCE's Code, coloured by the system's pygmentize
 # The SVG importer lives in core but is included after text/ and backend/
 # because <text> uses the text pipeline and clip_layers speaks Layer/Mask
 include("core/svg.jl")
@@ -179,6 +180,9 @@ export Mask, crop, BoxBlur, DirectionalBlur, RadialBlur, Bloom,
 
 # ── text ────────────────────────────────────────────────────────────────────
 export Tex, TextMobject, config_tex!, TransformMatchingTex, TransformMatchingShapes
+# ManimCE's highlighted listing: its three parts and its two style helpers
+export Code, get_code_lines, get_line_numbers, get_background, get_styles_list,
+    get_pygments_style
 
 # ── 3D ──────────────────────────────────────────────────────────────────────
 export Surface, Sphere, Torus, PlaneXY, unit_normals, SurfaceMesh,

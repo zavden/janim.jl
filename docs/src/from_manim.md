@@ -44,6 +44,9 @@ unit of address**, one scene per file, and the function must be called
 | `MathTex(r"x^2")` / `Tex(...)` | `Tex(raw"x^2")` |
 | `t2c={"w": YELLOW}` | `t2c = Dict("w" => YELLOW)` |
 | `Matrix([[1,2],[3,4]])` | `MatrixMobject([1 2; 3 4])` |
+| `Code(code_string=s, language="python")` | `Code(code_string = s, language = "python")` — needs `pygmentize` |
+| `code.code_lines`, `code.line_numbers`, `code.background` | `get_code_lines(code)`, `get_line_numbers(code)`, `get_background(code)` |
+| `Code.get_styles_list()`, `Code.get_pygments_style(name)` | `get_styles_list(Code)`, `get_pygments_style(Code, name)` |
 | `Axes(x_range=[-3,3,1])` | `Axes((-3.0, 3.0, 1.0), …)` |
 | `axes.plot(f)` / `axes.c2p(x,y)` | `plot(ax, f)` / `c2p(ax, x, y)` |
 | `m.copy()` / `m.become(o)` | `copy(m)` / `become!(m, o)` |
@@ -118,7 +121,7 @@ clauses give the flat one, or `vec(...)` flattens what you have.
 | plugin registry / entry points | absent: extension IS adding methods |
 | `ZoomedScene` | **surpassed**: a [`Layer`](@ref) takes `camera =` and `window =` — a real second render, and as many of them as you like |
 | `MovingCameraScene`, `ThreeDScene` | not needed: every scene's camera is animatable |
-| `Code`, `BarChart` | not ported; [`Table`](@ref) covers the grid |
+| `BarChart` | not ported; [`Table`](@ref) covers the grid |
 | `config.disable_caching` | **nothing to disable** — see below |
 | a scene with no `self.play` → an image | **the same rule, ported** |
 

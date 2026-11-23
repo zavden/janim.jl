@@ -9,13 +9,15 @@ at the end of this file.
 | Project | What Janim takes from it | Copyright |
 |---|---|---|
 | [ManimGL](https://github.com/3b1b/manim) | the API and behaviour Janim follows (mobjects, animations, rate functions, paths, layout, the camera frame); the structure of the stroke, fill and surface shaders | Copyright (c) 2020-2023 3Blue1Brown LLC |
-| [Manim Community](https://github.com/ManimCommunity/manim) | the colour catalogues in `src/core/palette_catalogs.jl` and the CE palette; the CE spellings of several names; the brace path and placement of `Brace` in `src/core/annotations.jl` | Copyright (c) 2018 3Blue1Brown LLC; Copyright (c) 2024, the Manim Community Developers |
+| [Manim Community](https://github.com/ManimCommunity/manim) | the colour catalogues in `src/core/palette_catalogs.jl` and the CE palette; the CE spellings of several names; the brace path and placement of `Brace` in `src/core/annotations.jl`; the `Code` listing of `src/text/code.jl` and the tests of `test/test_code.jl` | Copyright (c) 2018 3Blue1Brown LLC; Copyright (c) 2024, the Manim Community Developers |
 | [isosurfaces](https://github.com/jared-hughes/isosurfaces) | the quadtree isoline tracer of `ImplicitFunction` in `src/core/implicit.jl` | Copyright (c) 2024 Jared Hughes |
 
 Janim also depends on Julia packages (MathTeXEngine, Colors, GeometryBasics,
 OrdinaryDiffEqTsit5, ForwardDiff, VideoIO, GLFW and others) and on
 wgpu-native, which are installed by the package manager under their own
-licenses and are not redistributed here.
+licenses and are not redistributed here. `Code` runs the program `pygmentize`
+of [Pygments](https://pygments.org) (BSD-2-Clause) when the user has
+installed it; it is not redistributed either.
 
 ## MIT License
 

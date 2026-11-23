@@ -74,7 +74,7 @@ Every exported name, generated from its docstring:
 
 ### In the repository
 
-- `examples/tutorial/` — 90 runnable lessons in four courses, each a `construct` with
+- `examples/tutorial/` — 91 runnable lessons in four courses, each a `construct` with
   its explanation in the header comment. The best few-shot corpus there is.
 - `examples/gallery/` — six minimal classics, one per mechanism, each a worked
   example.

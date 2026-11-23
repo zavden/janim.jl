@@ -42,6 +42,11 @@ vocabulario narrado de Manim —`Circle`, `Transform`, `play!`, `next_to!`,
 - Las fuentes que pidan tus escenas. Los ejemplos usan DejaVu Sans.
 - Opcional: **`latex` y `dvisvgm`** en el `PATH`, solo para
   `Tex(…; via = :latex)`.
+- Opcional: **`pygmentize`** (Pygments) en el `PATH`, solo para `Code`
+  (`pipx install pygments`, `brew install pygments` o el paquete
+  `python3-pygments` de la distribución), con una fuente monoespaciada:
+  DejaVu Sans Mono, Menlo, Consolas, Liberation Mono, Noto Sans Mono o
+  Courier New.
 
 `ffmpeg`, Typst, FreeType y la biblioteca de WebGPU vienen con las
 dependencias de Julia.

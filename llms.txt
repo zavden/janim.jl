@@ -182,6 +182,26 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   of concentric copies — works on a Tex too), TracingTail (a TracedPath that
   fades as it ages; use set_z_index! and NOT bring_to_back!, which also moves the
   UPDATE order and makes the tail lag a frame).
+- Code(; code_string = … | code_file = …, language = "python",
+  formatter_style = "vim", tab_width = 4, add_line_numbers = true,
+  line_numbers_from = 1, background = "rectangle" | "window",
+  background_config = (…), paragraph_config = (…)) is ManimCE's listing, with
+  CE's names. Pygments colours it token by token through the PROGRAM
+  `pygmentize` — optional, run only when a Code is built (as via = :latex runs
+  latex); a missing one is an ArgumentError that says how to install it.
+  CE's attributes are getters: CE's code.code_lines is get_code_lines(code),
+  and get_code_lines(code)[i][j] is the j-th VISIBLE glyph of line i (spaces
+  make no glyph, a blank line is an empty group); code.line_numbers is
+  get_line_numbers(code), code.background is get_background(code) (a
+  RoundedRectangle; with "window", three buttons inside it). Every colour comes from the style; a `color` in
+  paragraph_config is ignored. The font is the first installed of DejaVu Sans
+  Mono, Menlo, Consolas, Liberation Mono, Noto Sans Mono and Courier New
+  unless paragraph_config = (font = …,); font_size there is CE's scale (24,
+  the default, is CE's size) and size the em in scene units. Lines sit on
+  their baselines at CE's pitch, so a listing's height depends on its line
+  count, never on its glyphs. get_styles_list(Code) names the styles;
+  get_pygments_style(Code, name) is a NamedTuple — `merge` it to change the
+  background or the line-number colour and pass it as formatter_style.
 - Polyhedra, all VGroup3D: Polyhedron(vertices, faces) is the mechanism (1-based
   index lists, the OFF format), and Tetrahedron/Octahedron/Icosahedron/
   Dodecahedron(; edge_length=1) sit on it. Unlike CE's these are the FACES
@@ -568,7 +588,7 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 
 ## Corpus
 
-- examples/tutorial/ — 90 RUNNABLE lessons in four courses: foundations,
+- examples/tutorial/ — 91 RUNNABLE lessons in four courses: foundations,
   advanced (custom mobjects/animations, camera, simulations, coming from Manim,
   writing a layer effect), the Janim-only compositor course (layers,
   blur/glow, masks, glitch, the motion-blur still) and the shape zoo (every

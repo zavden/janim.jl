@@ -79,6 +79,16 @@ An item leaves this file when it is settled.
   `PATH`'s (core 165 on Fedora and Homebrew). `11_chase_camera` differs in 28
   frames at 54–58 dB with identical raw frames. Compare raw frames (the
   `_FRAME_TAP` harness), or pin the encoder on both sides.
+- **`Code` follows the Pygments that is installed.** Janim.py pins
+  pygments 2.21.0; Janim.jl runs whatever `pygmentize` the `PATH` has. Under
+  the same version the two build the same listing: the same points and the
+  same colours, measured over 19 listings and 12 snippets in every style.
+  Pygments 2.20 colours monokai's `Name.Builtin` differently and lacks the
+  `night-owl` style. A `code_file` with no `language` goes through
+  pygmentize's file-name lookup, which can pick another lexer than Janim.py's
+  `guess_lexer_for_filename` for 5 of Pygments' 761 extensions (`.asm`, `.h`,
+  `.hh`, `.i`, `.m`, depending on the content). Decide whether to ask for a
+  minimum version.
 
 ## Testing and release
 

@@ -1,6 +1,6 @@
 # Course 1 — Foundations
 
-Thirty-three lessons. If you know Manim, this is the syllabus you already know; what
+Thirty-four lessons. If you know Manim, this is the syllabus you already know; what
 changes is the dialect and, in a few places, the design.
 
 Run any of them with
@@ -42,6 +42,7 @@ Run any of them with
 | `05_latex_config.jl` | `via = :math / :latex / :typst / :auto`, `config_tex!` | the three routes share x-height and baseline — not syntax |
 | `06_tex_transformations.jl` | `TransformMatchingTex` | when it ends the scene holds the TARGET; carry on with that one |
 | `07_symbol_by_symbol.jl` | `tex[3]`, `tex["x"]`, `isolate = ["x^2"]` | groups are memoised: `tex["x"] === tex["x"]` |
+| `08_code.jl` | ManimCE's `Code`: Pygments styles, line numbers, the window background | a listing is a parent of glyphs; spaces make none, so `get_code_lines(code)[i][j]` counts VISIBLE characters |
 
 ## 4 · [`c1_04_animations`](c1_04_animations) — animations
 

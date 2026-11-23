@@ -139,6 +139,44 @@ project of their own, declared as a concession rather than left as a bug.
 The names are `TextMobject` and `MatrixMobject` because `Text` and `Matrix` are
 taken in Julia, and exporting ours would force every user to qualify theirs.
 
+## Source code
+
+```julia
+listing = Code(
+    code_string = "for k in 1:3\n    println(k)\nend",
+    language = "julia",
+    formatter_style = "monokai",
+    background = "window",
+)
+play!(scene, Indicate(get_code_lines(listing)[2]))
+```
+
+ManimCE's `Code`, with CE's names (`code_file`, `code_string`, `language`,
+`formatter_style`, `tab_width`, `add_line_numbers`, `line_numbers_from`,
+`background`, `background_config`, `paragraph_config`). CE's three attributes
+are getters here: CE's `code.code_lines` is [`get_code_lines`](@ref)`(code)`
+(one group per line, one child per visible glyph — spaces make none, as in
+`TextMobject`), `code.line_numbers` is [`get_line_numbers`](@ref)`(code)` and
+`code.background` is [`get_background`](@ref)`(code)`.
+
+**Pygments colours it, as a program.** Janim takes no Julia package for it:
+`Code` runs `pygmentize` when, and only when, a listing is built — the same
+arrangement as `via = :latex` and the system's `latex`. A scene without a
+`Code` never looks for it, and a missing one is an error that says how to
+install it (`pipx install pygments`, or the distribution's `python3-pygments`).
+Each colour is the style's colour of the token's own type, exactly what
+Janim.py reads from `style_for_token`, so the two Janims colour a listing alike
+under the same Pygments version. [`get_styles_list`](@ref)`(Code)` names the
+styles and [`get_pygments_style`](@ref)`(Code, name)` returns one as a
+`NamedTuple`; `merge` it to change the background or the line-number colour.
+
+The layout is CE's measured, not CE's patched: every line sits on its own
+baseline at CE's pitch, `(1 + line_spacing) · 0.75` em with an em of
+`font_size / 72`, so a listing's height depends on its line count and never on
+its glyphs, and the line numbers share the code's baselines. The font must be
+a real family; the default is the first installed of DejaVu Sans Mono, Menlo,
+Consolas, Liberation Mono, Noto Sans Mono and Courier New.
+
 ## Grids
 
 ```julia
@@ -173,6 +211,7 @@ look at the png.
 ## Reference
 
 [`Tex`](@ref) · [`TextMobject`](@ref) · [`config_tex!`](@ref) ·
-[`TransformMatchingTex`](@ref) · [`MatrixMobject`](@ref) · [`Table`](@ref) —
+[`TransformMatchingTex`](@ref) · [`Code`](@ref) · [`MatrixMobject`](@ref) ·
+[`Table`](@ref) —
 in [the text reference](api_text.md) and
 [the mobject reference](api_mobjects.md).
