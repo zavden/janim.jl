@@ -100,6 +100,19 @@ counter = DecimalNumber(0.0; num_decimal_places = 1)
 add_updater!(counter, m -> set_number!(m, get_value(vt)))
 ```
 
+Three more are built on the same idea. [`ExponentialValueTracker`](@ref)
+stores the logarithm, so animating it from 1 to 1000 passes 31.6 halfway: it
+moves by equal FACTORS. [`Variable`](@ref) is "label = value" with its own
+tracker — animate `x.tracker` and the value follows. And
+[`AnimatedBoundary`](@ref) is an outline that keeps drawing itself in cycling
+colours, on an updater of its own:
+
+```julia
+x = Variable(1.0, "x")
+play!(scene, animate(x.tracker, (set_value!, 10.0)); run_time = 3)
+add!(scene, square, AnimatedBoundary(square; cycle_rate = 1.0))
+```
+
 ## `always_redraw`
 
 When something is easier to REBUILD than to update, rebuild it:

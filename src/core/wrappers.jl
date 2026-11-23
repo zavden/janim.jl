@@ -1,11 +1,13 @@
 # core/wrappers.jl — the mobjects that WRAP a group of vector geometry.
 #
-# Five types are not VMobjects and yet are made of them: the coordinate
+# Seven types are not VMobjects and yet are made of them: the coordinate
 # objects (a `NumberLine` IS a group plus a map read off it), `DecimalNumber`
 # (a group of glyphs plus a value), `VectorField` (one batched VMobject),
-# `StreamLines` and `AnimatedStreamLines`. They share ONE set of delegating
-# methods over a Union, never five copies, because `rotate!` is a keyword
-# function and five more keyword methods would push `rotate!(circle, θ)` from 0
+# `StreamLines`, `AnimatedStreamLines`, and `Variable` and `SampleSpace` (a
+# group plus the handles Manim keeps as attributes; core/composed.jl and
+# core/probability.jl define their `_inner`). They share ONE set of delegating
+# methods over a Union, never seven copies, because `rotate!` is a keyword
+# function and seven more keyword methods would push `rotate!(circle, θ)` from 0
 # to 272 bytes of allocation.
 #
 # The shape of the delegation: the wrapper is the NODE (it has `parents`, it
@@ -20,7 +22,7 @@
 # `_note_changed_order!` of a node without caches do exactly that climb.
 
 const _Wrapper = Union{CoordinateObject,DecimalNumber,VectorField,StreamLines,
-                       AnimatedStreamLines}
+                       AnimatedStreamLines,Variable,SampleSpace}
 
 "The mobject a wrapper is made of."
 _inner(m::CoordinateObject) = m.group

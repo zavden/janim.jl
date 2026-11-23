@@ -203,6 +203,30 @@ turns "draw these five things" into a ripple:
 play!(scene, ShowCreation(g; lag_ratio = 0.2))
 ```
 
+## Composed of animations that exist
+
+Ten of Manim's names are a few lines over an animation above, and they are
+here under the same names:
+
+```julia
+AddTextWordByWord(text, "the string it was built from")
+RemoveTextLetterByLetter(text)            # last glyph first; hands it back intact
+UntypeWithCursor(text, cursor)
+SpiralIn(group; scale_factor = 8)         # every child flies in on a spiral
+ApplyPointwiseFunctionToCenter(p -> 2p, m)
+ShowPassingFlashWithThinningStrokeWidth(path; time_width = 0.1)
+FlashyFadeIn(m)
+ShowPassingFlashAround(m)                 # and …ThenDestructionAround, …ThenFadeAround
+ClockPassesTime(clock; hours_passed = 3)
+```
+
+A [`TextMobject`](@ref) keeps its glyphs and not its string — a space draws
+nothing and leaves no child — so [`AddTextWordByWord`](@ref) takes the string
+beside the text. The `…Around` family places its rectangle when the animation
+begins, not on every frame. Lesson
+`examples/tutorial/c4_02_animation_zoo/01_composed_animations.jl` runs all ten,
+and [their reference](api_composed.md) has the full signatures.
+
 ## Timing
 
 `run_time` on the animation is its natural length; `run_time` on `play!`

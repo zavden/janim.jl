@@ -53,6 +53,7 @@ makedocs(;
             "Content"       => "api_content.md",
             "Palette"       => "api_palette.md",
             "Animation"     => "api_animation.md",
+            "Composed"      => "api_composed.md",
             "Coordinates"   => "api_coordinates.md",
             "Text"          => "api_text.md",
             "Scene"         => "api_scene.md",

@@ -92,9 +92,11 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 
 - Shapes: Circle, Square, Rectangle, Polygon, RegularPolygon, Triangle, Arc,
   VGroup, VMobject, Ellipse, Annulus, Sector, AnnularSector, ArcBetweenPoints,
+  TangentialArc, ArcPolygonFromArcs,
   RoundedRectangle (round_corners!), Star, Elbow, Angle/RightAngle (+
   angle_value), TracedPath; 3D: Sphere, Torus, PlaneXY, Surface, Cylinder,
-  Cone, Dot3D, Line3D, Arrow3D, SurfaceMesh(surface; resolution=(21,11)).
+  Cone, Disk3D, Dot3D, Line3D, Arrow3D, SurfaceMesh(surface; resolution=(21,11)),
+  ConvexHull3D.
   Curves f(x,y)=0: ImplicitFunction(f; x_range, y_range, min_depth=5, max_quads=1500,
   use_smoothing=false) — one subpath per connected piece.
   Meshes: ThreeDModel("file.obj"; height=3) — a Group, one mesh per MTL material
@@ -175,6 +177,46 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   VShowPassingFlash / ShowPassingFlash(m; time_width), FlashAround, FlashUnder,
   ShowCreationThenDestruction, ShowCreationThenFadeOut, TurnInsideOut,
   AddTextLetterByLetter (typewriter, vs Write's handwriting), TypeWithCursor.
+- Composed of animations that exist (course 4.2): AddTextWordByWord(text,
+  string; time_per_word=0.2) — a word is the glyphs between the spaces of
+  `string`, the string the TextMobject was built from (its glyphs keep no
+  spaces, so it is asked for; on any other group each child is a word;
+  ManimGL 1.7.2 shows a whole Text at once). RemoveTextLetterByLetter(text)
+  (last glyph first; a remover that hands the text back INTACT, like
+  Uncreate), UntypeWithCursor(text, cursor), SpiralIn(group; scale_factor=8,
+  fade_in_fraction=0.3) (every child flies in on a spiral, computed in
+  begin!), ApplyPointwiseFunctionToCenter(f, m) (moves m, unchanged, to
+  f(centre)), ShowPassingFlashWithThinningStrokeWidth(m; n_segments=10,
+  time_width=0.1), FlashyFadeIn(m; stroke_width=2), and on a
+  SurroundingRectangle: AnimationOnSurroundingRectangle(m, animation),
+  ShowPassingFlashAround, ShowCreationThenDestructionAround,
+  ShowCreationThenFadeAround (placed when they begin; they do not follow a
+  mobject that moves during them). ClockPassesTime(clock; hours_passed=12)
+  turns clock[2] (the hour hand) and clock[3] (the minute hand).
+- Composed of mobjects (course 4.1): TangentialArc(line1, line2, radius;
+  corner=(1, 1)) (the arc tangent to two crossing lines, in the corner the
+  signs pick; it IS an ArcBetweenPoints, get_arc_center reads its centre),
+  ArcPolygonFromArcs(arcs...) (one closed path through the arcs, gaps closed
+  by straight pieces; the arcs stay as children and draw too),
+  Disk3D(; radius=1) (a Surface), ExponentialValueTracker(x) (stores log x,
+  so it moves geometrically: halfway from 1 to 100 is 10; ManimGL 1.7.2
+  reads its constructor's argument as the logarithm, Janim as the value),
+  Variable(x, "label"; var_type=DecimalNumber or IntegerMobject) ("label =
+  value" following x.tracker — animate(x.tracker, (set_value!, 10.0));
+  x.label and x.value are the parts), AnimatedBoundary(m; colors,
+  cycle_rate=0.5) (an outline that keeps drawing itself on its own updater;
+  m is never touched), SampleSpace(; width=3, height=3):
+  divide_horizontally!(space, [0.3]) / divide_vertically!, space[i] is a part
+  (a SampleSpace too: it divides again), get_side_braces_and_labels(space,
+  ["P(A)", …]) → VGroup(braces, labels) with Tex labels (no LaTeX; write
+  \bar{A} with braces on that route), add_braces_and_labels!, add_title!.
+  Variable and SampleSpace are WRAPPERS like DecimalNumber, so their handles
+  are fields: x.tracker, space.horizontal_parts, space.title.
+  LabeledPolygram(rings...; label, precision=0.01) puts a Label at the pole
+  of inaccessibility (CE's polylabel, CE's point to the Float32 of the points);
+  get_pole(p) and get_radius(p) read it back. ConvexHull3D(points...) is the
+  hull as a Polyhedron of triangles (CE's triangles, in an order that depends
+  only on the points).
 - Composed text and ornaments: Paragraph(lines...), BulletedList(items...),
   TexText (LaTeX in text mode), Cutout(shape, holes...) (REAL holes: each hole is
   the same path wound the other way, so the nonzero rule cuts it out), Checkmark, Exmark,
@@ -588,7 +630,7 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 
 ## Corpus
 
-- examples/tutorial/ — 91 RUNNABLE lessons in four courses: foundations,
+- examples/tutorial/ — 94 RUNNABLE lessons in four courses: foundations,
   advanced (custom mobjects/animations, camera, simulations, coming from Manim,
   writing a layer effect), the Janim-only compositor course (layers,
   blur/glow, masks, glitch, the motion-blur still) and the shape zoo (every

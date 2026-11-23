@@ -60,7 +60,11 @@ include("core/image.jl")         # ImageMobject / TexturedSurface
 include("core/model.jl")         # ThreeDModel (OBJ → Group of meshes)
 include("core/dots.jl")          # DotCloud / TrueDot / GlowDots
 include("core/fields.jl")        # VectorField / StreamLines
-include("core/wrappers.jl")      # the five wrapped types, delegated ONCE
+include("core/composed.jl")      # mobjects composed of mobjects (course 4.1.3)
+include("core/probability.jl")   # SampleSpace
+include("core/polylabel.jl")     # polylabel and LabeledPolygram
+include("core/hull3d.jl")        # the 3D convex hull and ConvexHull3D
+include("core/wrappers.jl")      # the seven wrapped types, delegated ONCE
 
 # animation — begin!/interpolate!/finish! life cycle + the timeline
 include("animation/animations.jl")
@@ -71,6 +75,7 @@ include("animation/emphasis.jl")   # Indicate/Flash/Circumscribe/FocusOn/Wiggle
 include("animation/homotopy.jl")   # deforming by a function of points
 include("animation/sugar.jl")      # names for animations already writable
 include("animation/passing.jl")    # animations made of partial strokes
+include("animation/composed.jl")   # animations composed of animations (course 4.2)
 include("animation/timeline.jl")
 
 # The renderer-independent half of the backend, in files of its own: the
@@ -411,6 +416,21 @@ export Animation, Transform, ShowCreation, Create, FadeIn, FadeOut,
     # point surgery
     align_points!, interpolate!, pointwise_become_partial!, become!,
     match_points!, integer_interpolate
+
+# ── composed of what exists (course 4): animations made of animations ──────
+export AddTextWordByWord, RemoveTextLetterByLetter, UntypeWithCursor, SpiralIn,
+    ApplyPointwiseFunctionToCenter, ShowPassingFlashWithThinningStrokeWidth,
+    FlashyFadeIn, AnimationOnSurroundingRectangle, ShowPassingFlashAround,
+    ShowCreationThenDestructionAround, ShowCreationThenFadeAround, ClockPassesTime
+# …and mobjects made of mobjects
+export ExponentialValueTracker, Disk3D, TangentialArc, ArcPolygonFromArcs,
+    Variable, AnimatedBoundary, SampleSpace,
+    divide_horizontally!, divide_vertically!, get_horizontal_division,
+    get_vertical_division, get_division_along_dimension, complete_p_list,
+    get_side_braces_and_labels, get_top_braces_and_labels,
+    get_bottom_braces_and_labels, add_braces_and_labels!, add_title!, add_label!
+# …and the two built by an algorithm: a pole and a hull
+export LabeledPolygram, get_pole, ConvexHull3D
 
 # Precompilation workload: exercise the engine at precompile time so the
 # user's first render does not pay for JIT. The GPU stays out on purpose:

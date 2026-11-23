@@ -68,13 +68,14 @@ Every exported name, generated from its docstring:
 [mobjects](api_mobjects.md) · [transforms and layout](api_layout.md) ·
 [annotations, assets and particles](api_content.md) ·
 [the palette](api_palette.md) ·
-[animation](api_animation.md) · [coordinates](api_coordinates.md) ·
+[animation](api_animation.md) ·
+[composed of what exists](api_composed.md) · [coordinates](api_coordinates.md) ·
 [text](api_text.md) · [scene and output](api_scene.md) ·
 [renderer and interactivity](api_backend.md).
 
 ### In the repository
 
-- `examples/tutorial/` — 91 runnable lessons in four courses, each a `construct` with
+- `examples/tutorial/` — 94 runnable lessons in four courses, each a `construct` with
   its explanation in the header comment. The best few-shot corpus there is.
 - `examples/gallery/` — six minimal classics, one per mechanism, each a worked
   example.

@@ -8,6 +8,12 @@ An item leaves this file when it is settled.
 
 ## Documentation and examples
 
+- **`api_animation.md` is close to Documenter's size limit.** Its generated
+  page is 191 KiB (2026-11-22, after Code, the composed animations and
+  Wiggle); `makedocs` fails above `size_threshold = 200` KiB. The composed
+  animations already went to their own page (`api_composed.md`) for this
+  reason. The next animation docstrings should go to a new page, or the
+  page should be split by family.
 - **Motion blur in video is described but does not exist.** `Scene` refuses
   `motion_blur > 1` and the CLI rejects `--motion-blur`; what exists is
   `render_frame_motion`, which averages several exposures into one still. The
@@ -41,6 +47,14 @@ An item leaves this file when it is settled.
 
 ## Behaviour
 
+- **`ShowCreationThenDestruction` stays on the stage, collapsed.** It is a
+  `ShowCreation` with `there_and_back`, not a remover, so after it the
+  mobject is still in the scene with every point on its start: invisible,
+  and a later `add` shows nothing. In ManimGL it is a `ShowPassingFlash`
+  (`indication.py:284`), a remover whose `finish` puts the path back whole as it
+  leaves. `ShowCreationThenDestructionAround` already leaves (2026-11-22);
+  making the plain one GL's changes an existing name, so it waits for a
+  decision. Janim.py has the same item.
 - **A scene path with spaces fails on Linux and macOS.** The daemon splits
   the request line on blanks. The Windows client encodes each space as `|`
   and `_serve` decodes it, both behind a platform gate (`_send` in
@@ -65,6 +79,13 @@ An item leaves this file when it is settled.
 - **Routes differ by a pixel at some edges.** Frames are reproducible within
   a route (RADV, lavapipe, Metal, DX12, WARP), not across them. Reference
   hashes, when they exist, have to be per route.
+- **El cursor de escritura sigue la altura de cada glifo.** `TypeWithCursor`
+  y `UntypeWithCursor` colocan el cursor con `next_to!(cursor, glyph, RIGHT)`,
+  así que sube y baja con los glifos (una «g» lo arrastra hacia abajo). CE
+  conserva la altura propia del cursor (`keep_cursor_y=True`) y lo oculta
+  hasta el primer glifo. Solo `c4_02_animation_zoo/01_composed_animations.jl`
+  los usa, así que cambiarlo ahora mueve únicamente los fotogramas de esa
+  lección. Janim.py tiene la misma entrada.
 
 ## Janim.jl against Janim.py
 

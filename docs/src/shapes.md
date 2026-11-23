@@ -29,6 +29,19 @@ winding fill, that IS the hole: no mask, no boolean operation.
 [`ArcBetweenPoints`](@ref) with `angle = 0` gives the straight line, which
 makes it safe to interpolate the bend.
 
+Two arcs are placed by other mobjects:
+
+```julia
+TangentialArc(line1, line2, radius; corner = (1, 1))
+ArcPolygonFromArcs(arcs...)
+```
+
+[`TangentialArc`](@ref) is the arc tangent to two crossing lines, in the
+corner the two signs pick; it is an `ArcBetweenPoints`.
+[`ArcPolygonFromArcs`](@ref) is one closed path through the arcs in order,
+with a straight piece wherever an arc does not end on the next one — a
+Reuleaux triangle is three arcs that meet. The arcs stay as its children.
+
 ## Straight
 
 ```julia
@@ -94,6 +107,20 @@ any path, not just a straight one. [`angle_value`](@ref) reads an
 [`Angle`](@ref) back as a number, and [`line_intersection`](@ref) finds where
 two lines cross.
 
+Two more carry their own layout:
+
+```julia
+LabeledPolygram(rings...; label, precision = 0.01)
+SampleSpace(; width = 3, height = 3)
+```
+
+[`LabeledPolygram`](@ref) puts a [`Label`](@ref) at the polygram's pole of
+inaccessibility — the point inside farthest from every edge, holes included —
+and [`get_pole`](@ref) and [`get_radius`](@ref) read it back.
+[`SampleSpace`](@ref) splits a rectangle by probabilities
+([`divide_horizontally!`](@ref), [`divide_vertically!`](@ref)) and labels the
+parts with braces ([`get_side_braces_and_labels`](@ref)).
+
 ## Groups
 
 ```julia
@@ -156,7 +183,12 @@ Cone(; base_radius = 1, height = 1, direction = OUT)
 Dot3D(point = ORIGIN; radius = 0.08)
 Line3D(start = LEFT, stop = RIGHT; thickness = 0.02)
 Arrow3D(start = LEFT, stop = RIGHT; thickness = 0.02, height = 0.3)
+Disk3D(; radius = 1)
+ConvexHull3D(points...; tolerance = 1e-5)
 ```
+
+[`ConvexHull3D`](@ref) is the hull of points in space as a
+[`Polyhedron`](@ref) of triangles, each counterclockwise seen from outside.
 
 See [3D and the camera](three_d.md).
 
