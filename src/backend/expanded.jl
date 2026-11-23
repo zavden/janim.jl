@@ -95,6 +95,26 @@ function joint_angles_of(m::VMobject, normal::Point3f)
         end
     end
 
+    # A side of zero length has no direction, and atan(0, 0) = 0 used to turn
+    # it into a turn that is not there. `pointwise_become_partial!` keeps the
+    # point count and collapses every curve past the visible end onto that end
+    # (and, with a > 0, every curve before the start onto the start): the
+    # visible end met a (0, 0) vector, its angle became minus the incoming
+    # direction, and the stroke grew a corner there, the spike at the tip of a
+    # thick stroke while `ShowCreation` draws it. Only anchors are read (a
+    # curve's two ends); a path with no zero side at an anchor, the common case,
+    # keeps the vectors it always had. Compared in the plane of the angle, with
+    # a tolerance far below any visible length (1e-9 units).
+    if any(i -> _no_length(v_out[i]) || _no_length(v_in[i]), 1:2:n)
+        _vectors_past_zero_segments!(v_in, v_out, pts, m.points, ends)
+        for i in 1:n
+            o = v_out[i]
+            ι = v_in[i]
+            _no_length(o) && (v_out[i] = ι)
+            _no_length(ι) && (v_in[i] = o)
+        end
+    end
+
     for i in 1:n
         d = atan(v_out[i][2], v_out[i][1]) - atan(v_in[i][2], v_in[i][1])
         d < -π && (d += 2π)
@@ -102,6 +122,75 @@ function joint_angles_of(m::VMobject, normal::Point3f)
         ang[i] = Float32(d)
     end
     return ang
+end
+
+_no_length(v) = v[1] * v[1] + v[2] * v[2] < 1e-18
+
+"""
+    _vectors_past_zero_segments!(v_in, v_out, pts, original, ends)
+
+`joint_angles_of`'s incoming and outgoing vectors when some segment has no
+length: a side whose segment has none takes the nearest segment WITH length
+along its subpath, going round a closed one. A run of collapsed curves inside a
+path (an annular sector's inner arc of radius 0 sits at its centre as six
+curves of one point) then leaves the true corner on both of its sides. Where
+there is none, the collapsed tail or head of a partial path, which ends an open
+subpath, or a subpath of no length at all, the side stays zero and the caller
+gives it the other side's direction. With no zero segment this is the plain
+construction, bit for bit. Janim.py's `_vectors_past_zero_segments` is the
+same algorithm.
+"""
+function _vectors_past_zero_segments!(v_in, v_out, pts, original, ends)
+    n = length(pts)
+    nseg = 2 * ((n - 1) ÷ 2)
+    cero = zero(eltype(v_in))
+    fill!(v_in, cero)
+    fill!(v_out, cero)
+    for j in 1:nseg                       # segment j runs from point j to point j + 1
+        d = pts[j+1] - pts[j]
+        v_out[j] = d
+        v_in[j+1] = d
+    end
+    starts = [1; ends[1:end-1] .+ 2]
+    for (s, e) in zip(starts, ends)
+        s == e && continue
+        len = e - s
+        segment(i) = pts[s+i+1] - pts[s+i]          # the subpath's i-th segment, from 0
+        # the first segment with length at or after i, and the last at or before i
+        ahead = Vector{Int}(undef, len)
+        behind = Vector{Int}(undef, len)
+        next = len
+        for i in len-1:-1:0
+            _no_length(segment(i)) || (next = i)
+            ahead[i+1] = next
+        end
+        previous = -1
+        for i in 0:len-1
+            _no_length(segment(i)) || (previous = i)
+            behind[i+1] = previous
+        end
+        closed = original[s] == original[e]
+        if closed
+            first_ahead = ahead[1]
+            last_behind = behind[len]
+            for i in 1:len
+                ahead[i] == len && (ahead[i] = first_ahead)
+                behind[i] < 0 && (behind[i] = last_behind)
+            end
+        end
+        for i in 0:len-1
+            v_out[s+i] = ahead[i+1] < len ? segment(ahead[i+1]) : cero
+            v_in[s+i+1] = behind[i+1] >= 0 ? segment(behind[i+1]) : cero
+        end
+        if closed
+            v_in[s] = v_in[e]
+            v_out[e] = v_out[s]
+        else
+            v_in[s] = v_out[s]
+            v_out[e] = v_in[e]
+        end
+    end
+    return v_in, v_out
 end
 
 """

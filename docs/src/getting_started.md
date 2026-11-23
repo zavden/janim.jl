@@ -145,5 +145,5 @@ can be diffed.
 - [Scenes](scenes.md) for what `Scene` can be asked for.
 - [The shape zoo](shapes.md) and [Layout](layout.md) to build something.
 - [Animations](animations.md) to move it.
-- `examples/tutorial/` in the repository: 89 runnable lessons in four courses,
+- `examples/tutorial/` in the repository: 90 runnable lessons in four courses,
   each with its explanation in the header comment.

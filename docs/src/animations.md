@@ -108,7 +108,11 @@ ShrinkToCenter(m)
 ```
 
 [`ShowCreation`](@ref) draws the path as if with a pen and depends on where the
-path starts. [`Write`](@ref) is the text version, drawing glyph by glyph.
+path starts. Like ManimGL's, it gives every CURVE of a path the same time, so
+the pen slows down along a short curve (a rounded corner) and speeds up along a
+long one; `ShowCreation(m; by_length = true)` moves it at a steady speed along
+the path's arc length instead (`Uncreate` takes it too). [`Write`](@ref) is the
+text version, drawing glyph by glyph.
 [`Uncreate`](@ref) and [`Unwrite`](@ref) hand the mobject back INTACT rather
 than leaving an empty husk, so `add!` after one of them shows something.
 

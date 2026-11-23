@@ -305,7 +305,7 @@ end
 # ═══════════════════════════════════════════════════════════════════════
 
 """
-    ShowCreation(m; run_time, rate_func, lag_ratio)
+    ShowCreation(m; run_time, rate_func, lag_ratio, by_length = false)
 
 Draw `m` as if by a pen: the path grows from its start to its end.
 
@@ -323,19 +323,35 @@ instead of stroke by stroke.
 five things" into a cascade rather than five simultaneous scribbles.
 [`Uncreate`](@ref) is this in reverse, and it hands the mobject back INTACT
 rather than leaving an empty husk.
+
+By default the pen spends the same time on every CURVE of a path, as
+ManimGL's does, so it slows down along a short curve (a rounded corner) and
+speeds up along a long one. `by_length = true` moves it at a steady speed
+along the path's arc length instead, path by path: across the members of a
+group, `lag_ratio` still decides who starts when. `Uncreate` takes it too.
 """
 mutable struct ShowCreation <: Animation
     base::AnimBase
     pairs::Vector{NTuple{2,Mobject}}
+    by_length::Bool
+    arc_tables::IdDict{Mobject,Vector{Float64}}    # per snapshot member, built on first use
 end
+
+ShowCreation(base::AnimBase, pairs::Vector{NTuple{2,Mobject}}) =
+    ShowCreation(base, pairs, false, IdDict{Mobject,Vector{Float64}}())
 
 # `lag_ratio = 1.0`, ManimGL's (`creation.py:49`) — over a group
 # the children are drawn ONE AFTER ANOTHER, which is what makes a formula
 # write itself glyph by glyph instead of blooming all at once. It goes BEFORE
 # `kw...` so `ShowCreation(g; lag_ratio = 0.0)` still asks for all at once
 # (the later keyword wins), and `Uncreate` inherits it, as in GL.
-ShowCreation(mob::Mobject; kw...) =
-    ShowCreation(AnimBase(; mobject = mob, lag_ratio = 1.0, kw...), NTuple{2,Mobject}[])
+ShowCreation(mob::Mobject; by_length::Bool = false, kw...) =
+    ShowCreation(
+        AnimBase(; mobject = mob, lag_ratio = 1.0, kw...),
+        NTuple{2,Mobject}[],
+        by_length,
+        IdDict{Mobject,Vector{Float64}}(),
+    )
 
 """
     Create(m; kw...)
@@ -349,6 +365,7 @@ const Create = ShowCreation           # CE's name, same mechanism
 function begin!(c::ShowCreation)
     c.base.starting_mobject = copy(c.base.mobject)
     c.pairs = _families(c.base.mobject, c.base.starting_mobject)
+    empty!(c.arc_tables)
     interpolate!(c, 0.0)
     return c
 end
@@ -359,9 +376,69 @@ function interpolate!(c::ShowCreation, alpha::Real)
         # drawing "half a curve" is a vector-path notion, not part of the
         # interpolation contract: here the type DOES decide.
         sub isa VMobject || continue
-        pointwise_become_partial!(sub, from, 0, _sub_alpha(c.base, alpha, i, n))
+        a = _sub_alpha(c.base, alpha, i, n)
+        if c.by_length
+            table = get!(() -> arc_length_table(from.points), c.arc_tables, from)
+            a = proportion_at_length(table, a)
+        end
+        pointwise_become_partial!(sub, from, 0, a)
     end
     return c
+end
+
+const _ARC_SAMPLES = 16
+
+"""
+    arc_length_table(points) → Vector{Float64}
+
+The cumulative arc length of a path, sampled `_ARC_SAMPLES` times per curve:
+entry `k + 1` is the length from the start to curve `k ÷ S` at
+`t = (k % S) / S` (S = `_ARC_SAMPLES`), along the chords between samples. A
+curve whose handle sits on its first anchor counts zero: that is the jump from
+one subpath to the next, which the stroke shader never draws (its `p0 == p1`
+guard). The arithmetic is written in the same order as Janim.py's, so the two
+give the same table.
+"""
+function arc_length_table(points::AbstractVector)
+    count = length(points) ÷ 2
+    table = zeros(Float64, count * _ARC_SAMPLES + 1)
+    total = 0.0
+    for curve in 0:count-1
+        a0 = SVector{3,Float64}(points[2curve+1])
+        handle = SVector{3,Float64}(points[2curve+2])
+        a1 = SVector{3,Float64}(points[2curve+3])
+        jump = a0 == handle
+        previous = a0
+        for j in 1:_ARC_SAMPLES
+            t = j / _ARC_SAMPLES
+            sample = ((1 - t) * (1 - t)) * a0 + (2 * (1 - t) * t) * handle + (t * t) * a1
+            step = sample - previous
+            chord = sqrt(step[1] * step[1] + step[2] * step[2] + step[3] * step[3])
+            total += jump ? 0.0 : chord
+            table[curve*_ARC_SAMPLES+j+1] = total
+            previous = sample
+        end
+    end
+    return table
+end
+
+"""
+    proportion_at_length(table, alpha) → Float64
+
+The proportion `pointwise_become_partial!` takes (by curve count) that draws
+the fraction `alpha` of the path's LENGTH, given its [`arc_length_table`].
+Between two samples the parameter is interpolated linearly; a path of length
+zero keeps `alpha`.
+"""
+function proportion_at_length(table::Vector{Float64}, alpha::Real)
+    total = table[end]
+    (alpha <= 0 || alpha >= 1 || !(total > 0)) && return Float64(alpha)
+    target = alpha * total
+    k = searchsortedlast(table, target) - 1          # 0-based: table[k+1] <= target
+    k = clamp(k, 0, length(table) - 2)
+    step = table[k+2] - table[k+1]
+    fraction = step > 0 ? (target - table[k+1]) / step : 0.0
+    return (k + fraction) / (length(table) - 1)
 end
 
 # An UNdrawing (Uncreate) ends with every point collapsed onto the start

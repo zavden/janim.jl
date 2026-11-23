@@ -266,7 +266,9 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   hands `kw` to each child.
   THE DEFAULTS ARE ManimGL's, and the other behaviour is one explicit keyword
   away: `ShowCreation` staggers a group (`lag_ratio = 1.0`;
-  `0.0` for all at once) · `play!(a, b; run_time = T)` gives T to EACH
+  `0.0` for all at once) and gives every curve of a path the same time
+  (`by_length = true`: a steady speed along each path's arc length; `Uncreate`
+  takes it too) · `play!(a, b; run_time = T)` gives T to EACH
   animation, GL's `update_rate_info` — `AnimationGroup(a, b; run_time = T)`
   is the form that shares T · `LaggedStartMap` lasts 2.0 s (`run_time = -1`
   computes it) · `set_z_index!` recurses (`recurse = false`) · `DashedLine`
@@ -553,7 +555,7 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 
 ## Corpus
 
-- examples/tutorial/ — 89 RUNNABLE lessons in four courses: foundations,
+- examples/tutorial/ — 90 RUNNABLE lessons in four courses: foundations,
   advanced (custom mobjects/animations, camera, simulations, coming from Manim,
   writing a layer effect), the Janim-only compositor course (layers,
   blur/glow, masks, glitch, the motion-blur still) and the shape zoo (every

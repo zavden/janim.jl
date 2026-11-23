@@ -1,6 +1,6 @@
 # The Janim course
 
-Four courses, 89 runnable scenes. Every lesson is a real file you can render,
+Four courses, 90 runnable scenes. Every lesson is a real file you can render,
 preview, edit and break — the explanation lives in the comments at the top,
 next to the code it is about.
 
@@ -9,7 +9,7 @@ next to the code it is about.
 | [Course 1 — Foundations](course1.md) | mobjects, animations, configuration, assets, groups, text and formulas, rate functions, the utility belt, plots, updaters, fields and particles | 33 |
 | [Course 2 — Going deeper](course2.md) | advanced updaters, custom mobjects, custom animations, the camera, simulations, coming from Manim, writing shaders | 14 |
 | [Course 3 — Only in Janim](course3.md) | the layer compositor, blur and glow, masks, glitch and the editor effects, motion blur, and a capstone | 40 |
-| [Course 4 — The complete reference](course4.md) | the shape zoo: every flat shape and the group base, one runnable lesson each | 2 |
+| [Course 4 — The complete reference](course4.md) | the shape zoo: every flat shape and the group base; the animation zoo: a steady pen — one runnable lesson each | 3 |
 
 Courses 1 and 2 follow the shape of a ManimCE/ManimGL course, so if you know
 Manim you will recognise the syllabus. Where Janim does the same thing

@@ -54,3 +54,5 @@ end
         Janim.close_render_vm!(rv)
     end
 end
+
+include("test_partial_tips.jl")
