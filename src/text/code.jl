@@ -47,7 +47,11 @@ listing = Code(
 
 The source is `code_file` (a path) or `code_string`. `language` is a Pygments
 lexer name; left out, it is guessed from the file name, or from the code when
-there is no file, and guessing is flaky: name it. `formatter_style` is a
+there is no file, and guessing is flaky: name it. From a file name the guess is
+the one the `pygmentize` program makes (`get_lexer_for_filename`, the content
+breaking ties), while CE and Janim.py call `guess_lexer_for_filename`, which
+the program does not offer: the two agree except on a few extensions several
+languages share (`.h`, `.m`, `.asm`, `.i`, `.hh`), where `language` decides. `formatter_style` is a
 Pygments style name ([`get_styles_list`](@ref)`(Code)` lists them) or a style
 from [`get_pygments_style`](@ref) with fields changed by `merge`. Tabs expand
 to `tab_width` columns before highlighting.
