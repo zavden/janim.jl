@@ -356,7 +356,11 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   `DEFAULT_DOT_RADIUS` is the 0.05 GL exports, `Dot()` is 0.08 ·
   `add!(stage, m)` is GL's remove-then-append, so nothing is ever drawn twice
   (`recurse = false` appends), and `play!` only adds what is nowhere on stage
-  yet · `Cube`/`Prism` are MESHES (`VCube`/`VPrism` are the polygons) · text
+  yet, and not a NEW group made only of parts already on stage (`tex["x"]`,
+  `g[1:2]`): the parent stays a root and the part keeps its draw order (a
+  group of roots, or one with updaters or new members of its own, is added
+  and becomes their root, drawn last); `play!` looks again once the animation
+  has begun, as GL does, so a view a Transform pads is drawn · `Cube`/`Prism` are MESHES (`VCube`/`VPrism` are the polygons) · text
   is born at `font_size = 48`. The fill is stencil-then-cover, so there is
   no winding weight to cap: an opaque fill is its own byte.
 - Optional sugar for the receiver: write `@scene sc` once INSIDE

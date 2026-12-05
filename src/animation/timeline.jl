@@ -91,6 +91,7 @@ function play!(tl::Timeline, anims::Animation...; run_time = nothing)
     _bind_stage!(anim, tl)
     n = max(1, round(Int, rt * tl.fps))
     begin!(anim)
+    _stage_animated!(tl, anim)        # again: what begin! padded a part view with
     tl.last_alphas = [(k + 0.5) / n for k in 0:n-1]    # ← the sampling invariant
     for alpha in tl.last_alphas
         interpolate!(anim, alpha)

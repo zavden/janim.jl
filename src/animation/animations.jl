@@ -668,8 +668,9 @@ Make turn `i` the active one. Forwards, EVERY turn in between finishes and the
 next begins, in order — jumping straight to `i` left a turn shorter than a frame
 never begun nor finished (five shifts played in two frames moved only three
 dots) — and each turn's mobjects come on stage before it begins, through the
-stage `play!` bound (`_stage_animated!`). Backwards (a cycling updater drives
-it), turn `i` begins again.
+stage `play!` bound (`_stage_animated!`), and again after (what `begin!`
+padded a part view with), as `play!` does. Backwards (a cycling updater
+drives it), turn `i` begins again.
 """
 function _turn_to!(s::Succession, i::Int)
     if i < s.active
@@ -684,6 +685,8 @@ function _turn_to!(s::Succession, i::Int)
         turn = s.animations[s.active]
         s.stage === nothing || _stage_animated!(s.stage, turn)
         begin!(turn)
+        # again after begin!, as play! does: what it padded a part view with is drawn
+        s.stage === nothing || _stage_animated!(s.stage, turn)
     end
     return s
 end

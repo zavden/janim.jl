@@ -733,6 +733,10 @@ function play!(scene::Scene, anims::Animation...; run_time = nothing)
     _stage_animated!(scene, anim)
     _bind_stage!(anim, scene)
     begin!(anim)
+    # Again after begin, where ManimGL's `begin_animations` looks: a view of
+    # parts that begin! padded with members of its own (a Transform's
+    # align_data!) is drawn now; everything else is already known.
+    _stage_animated!(scene, anim)
 
     # Skip mode: everything before the target checkpoint costs only the
     # construction of its objects. The animation is still begun and finished,

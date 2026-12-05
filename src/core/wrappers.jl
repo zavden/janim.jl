@@ -280,6 +280,14 @@ square at α ½ — `[190, 74, 64]` against `[127, 49, 43]`). With it, the child
 not restructured at all. The restructuring `add!` does is for the other case,
 the one GL's comment describes: a mobject arriving from outside whose family
 overlaps something on screen.
+
+A NEW group made only of parts that roots already draw (`tex["x"]`,
+`g[1:2]`) is left out too, as ManimGL's `begin_animations` leaves it ("a
+group holding nothing but mobjects already on screen is itself already on
+screen"): added, it would become a root, flatten the parents of its parts out
+of the root list and draw those parts last — a Tex turned into loose glyphs,
+a bulb's glass redrawn over its filament. See [`_shown_through_parents`](@ref)
+for the two kinds of group that are still added.
 """
 function _add_animated!(stage, mobs)
     # `_see!` and not `get_family` alone: GL's `get_family` always contains
@@ -288,9 +296,11 @@ function _add_animated!(stage, mobs)
     # Seeding from the family alone would leave every wrapper root looking
     # absent, so `play!` would re-add it and `add!` would move it to the top.
     seen = IdDict{Mobject,Nothing}()
+    roots = IdDict{Mobject,Nothing}()
     _see!(d, m) = (d[m] = nothing; for x in get_family(m); d[x] = nothing; end; d)
     for r in _stage_list(stage)
         _see!(seen, r)
+        roots[r] = nothing
     end
     # One `add!` per BATCH of disjoint families, not one per leaf (a
     # LaggedStartMap over 3000 leaves would otherwise cost 593 ms, ×32 the 500
@@ -303,6 +313,8 @@ function _add_animated!(stage, mobs)
     pending_family = IdDict{Mobject,Nothing}()
     for m in mobs
         haskey(seen, m) && continue
+        _shown_through_parents(m, seen, roots) && continue
+        roots[m] = nothing
         if haskey(pending_family, m) || any(x -> haskey(pending_family, x), get_family(m))
             add!(stage, pending...)
             empty!(pending); empty!(pending_family)
@@ -314,6 +326,39 @@ function _add_animated!(stage, mobs)
     isempty(pending) || add!(stage, pending...)
     return stage
 end
+
+"""
+    _shown_through_parents(m, seen, roots) → Bool
+
+True for a new group of parts that roots on stage already draw: every member
+with points is on stage, none of them is a root, and the members that are new
+(the view's own container) bring no points and no updaters of their own.
+`play!` leaves such a group out, so the parent keeps its place and the part
+its draw order.
+
+Two kinds of group are still added, on purpose: a group of ROOTS
+(`VGroup(a, b)` of two mobjects on stage) becomes their root, drawn last,
+because that flattens no parent; and a group with updaters of its own, or they
+would never run. A group with a new member that has points is added as well,
+and `play!` asks again once the animation has begun, so a view that `begin!`
+padded (a `Transform`'s `align_data!`) is drawn.
+"""
+function _shown_through_parents(m::Mobject, seen::IdDict{Mobject,Nothing},
+                                roots::IdDict{Mobject,Nothing})
+    drawn = false
+    for member in Iterators.flatten(((m,), get_family(m)))
+        if haskey(seen, member)
+            haskey(roots, member) && return false
+            drawn |= _has_own_points(member)
+        elseif _has_own_points(member) || !isempty(get_updaters(member))
+            return false
+        end
+    end
+    return drawn
+end
+
+"Whether `m` itself carries geometry (a type without `has_points` carries none)."
+_has_own_points(m::Mobject) = applicable(has_points, m) && has_points(m)
 
 """
     _add_gl!(list, mobs)

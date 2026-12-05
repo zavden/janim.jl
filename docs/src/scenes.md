@@ -103,6 +103,16 @@ animation, as its `rate_func` — see [Rate functions](rate_functions.md). This
 split is why the same animation behaves identically under `play!`, under a
 [`Timeline`](@ref) and under [`render_frame`](@ref).
 
+`play!` puts on stage what it animates when the stage does not hold it yet,
+ManimGL's rule: a mobject already on stage, or inside something on stage,
+stays where it is. A NEW group made only of parts already on stage
+(`tex["x"]`, `g[1:2]`) is left out as well, so animating a part of a formula
+keeps the formula a root and the part its draw order. A group of roots
+(`VGroup(a, b)`), or a group with updaters or members of its own, is added and
+becomes their root, drawn last. `play!` asks again once the animation has
+begun, as ManimGL does, so a view that a `Transform` pads with members of its
+own (`Transform(tex["x"], VGroup(a, b, c))`) is drawn.
+
 Both are numbered, and `wait!` counts: that is what `-n 3,5` selects and what
 `animation_map` reports. Insert one `play!` in the middle and every number
 after it shifts, which is why the numbers are for exploring and checkpoints are

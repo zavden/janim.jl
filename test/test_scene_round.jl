@@ -6,6 +6,10 @@
 # - A `Succession` brings each turn's mobjects on stage when that turn begins
 #   (a new one on top, one already on stage left where it is), and runs every
 #   turn in order, even one shorter than a frame; `finish!` closes them all.
+# - Animating a part of something on stage (`text["x"]`, a slice) leaves the
+#   stage as it is: the parent stays a root and the part keeps its draw
+#   order. A group of roots, a group with updaters or with a new member of
+#   its own is still added, and so is a view that `begin!` pads.
 #
 # The scenes here draw nothing: `capture_t` far ahead keeps every frame off
 # the GPU, so `play!` runs its real loop (adding, beginning, interpolating,
@@ -38,6 +42,18 @@ end
 _on_stage(scene, m) = any(r -> r === m || any(x -> x === m, get_family(r)), scene.mobjects)
 
 _x(m) = round(Float64(get_center(m)[1]); digits = 6)
+
+"Every mobject on the stage, by identity: the roots and their families."
+function _stage_members(scene)
+    members = IdDict{Mobject,Nothing}()
+    for r in scene.mobjects
+        members[r] = nothing
+        for x in get_family(r)
+            members[x] = nothing
+        end
+    end
+    return members
+end
 _stroke_alpha(m) = maximum(c[4] for c in m.stroke_rgba)
 
 function _white_square(x)
@@ -123,6 +139,99 @@ end
             @test _x.(dots) == fill(1.0, 3)
             @test _on_stage(scene, late) && _stroke_alpha(late) == 1
         end
+    end
+end
+
+@testset "Part views" begin
+    @testset "animating a formula part keeps its parent" begin
+        _with_scene() do scene
+            text = TextMobject("x + y")
+            other = Square()
+            add!(scene, text, other)
+            play!(scene, animate(text["x"], m -> set_color!(m; color = RED)); run_time = 0.2)
+            @test scene.mobjects == Mobject[text, other]
+            @test isapprox(collect(text[1].fill_rgba[1][1:3]), collect(color_to_rgb(RED)); atol = 1e-3)
+        end
+    end
+
+    @testset "a slice keeps the draw order; other groups are still added" begin
+        # the bulb: the glass first, the filament on top; animating the glass
+        # must not draw it last
+        _with_scene() do scene
+            glass = Circle(; radius = 1.0)
+            set_fill!(glass; opacity = 1.0)
+            filament = Square(; side_length = 0.4)
+            set_fill!(filament; opacity = 1.0)
+            bulb = VGroup(glass, filament)
+            add!(scene, bulb)
+            play!(scene, animate(bulb[1:1], m -> set_fill!(m; color = RED)); run_time = 0.2)
+            @test scene.mobjects == Mobject[bulb]
+            @test bulb.submobjects == Mobject[glass, filament]
+        end
+        # the controls: the groups that are still added.
+        # A view with an updater of its own: added, or the updater never runs
+        _with_scene() do scene
+            text = TextMobject("ab")
+            add!(scene, text)
+            view = text["a"]
+            add_updater!(view, (m, dt) -> nothing)
+            play!(scene, animate(view, (shift!, UP)); run_time = 0.2)
+            @test any(m -> m === view, scene.mobjects)
+        end
+        # a group of roots becomes their root, drawn last (unchanged on purpose)
+        _with_scene() do scene
+            a, b, c = Square(), Circle(), shift!(Square(), RIGHT)
+            add!(scene, a, b, c)
+            group = VGroup(a, b)
+            play!(scene, animate(group, (shift!, UP)); run_time = 0.2)
+            @test scene.mobjects == Mobject[c, group]
+        end
+        # a group with a new member is added
+        _with_scene() do scene
+            text = TextMobject("ab")
+            add!(scene, text)
+            group = VGroup(text["a"].submobjects..., Square())
+            play!(scene, FadeIn(group); run_time = 0.2)
+            @test any(m -> m === group, scene.mobjects)
+        end
+        # and a FadeOut of a part still takes the part off the stage
+        _with_scene() do scene
+            text = TextMobject("ab")
+            add!(scene, text)
+            first, second = text[1], text[2]
+            play!(scene, FadeOut(text["a"]); run_time = 0.2)
+            members = _stage_members(scene)
+            @test !haskey(members, first) && haskey(members, second)
+        end
+    end
+
+    # Transform(text["x"], three squares): begin! pads the view with two
+    # members of its own (align_data!). Per frame, how many of the view's
+    # members with points are on stage.
+    function _drawn_members_of_a_padded_view(wrap, run_time)
+        return _with_scene() do scene
+            text = TextMobject("x + y")
+            add!(scene, text)
+            view = text["x"]
+            target = VGroup((shift!(Square(; side_length = 0.3), RIGHT * k) for k in 0:2)...)
+            shift!(target, DOWN)
+            seen = Int[]
+            scene.frame_hook = s -> push!(seen, count(m -> has_points(m) && haskey(_stage_members(s), m),
+                                                      get_family(view)))
+            play!(scene, wrap(Transform(view, target)); run_time)
+            return seen
+        end
+    end
+
+    @testset "a part view that begin! pads is drawn" begin
+        # play! looked at the view before begin!, when its one member was a
+        # glyph the text draws; begin! then gave it two more. ManimGL's
+        # begin_animations looks after begin, and so does play! now
+        @test _drawn_members_of_a_padded_view(identity, 0.3) == [3, 3, 3]
+        # the same view padded by the second turn of a Succession: one member
+        # (the glyph) through the first turn, the three from the turn that pads it
+        wrap = a -> Succession(FadeIn(shift!(Square(), 2UP)), a)
+        @test _drawn_members_of_a_padded_view(wrap, 1.0) == [fill(1, 5); fill(3, 5)]
     end
 end
 
