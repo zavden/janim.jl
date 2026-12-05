@@ -229,3 +229,65 @@ end
     @test _refused(() -> p2c(ax, [[0.0, 1.0]]), "(x, y, z)") === true
     @test _refused(() -> p2n(ax.x_axis, [(0.0, 1.0)]), "(x, y, z)") === true
 end
+
+# ── coordinate labels and the ComplexPlane (Janim.py 46bdcfa, b39ab56) ──
+
+_glyphs(d) = d.group.submobjects
+
+@testset "coordinate labels sit where ManimGL puts them" begin
+    # GL 1.7.2, NumberPlane((-3, 3, 1), (-2, 2, 1)).add_coordinate_labels():
+    # -3..3 on x and -2..2 on y without 0, each down-left of its point,
+    # SMALL_BUFF away (GL's "-1" on x: top at -0.100, right edge at -1.100)
+    plane = NumberPlane((-3.0, 3.0, 1.0), (-2.0, 2.0, 1.0))
+    labels = add_coordinate_labels!(plane)
+    @test labels isa VGroup && length(labels.submobjects) == 2
+    xs, ys = labels.submobjects
+    @test [get_value(l) for l in xs.submobjects] == [-3.0, -2.0, -1.0, 1.0, 2.0, 3.0]
+    @test [get_value(l) for l in ys.submobjects] == [-2.0, -1.0, 1.0, 2.0]
+    family = get_family(plane)
+    for (group, axis) in ((xs, get_x_axis(plane)), (ys, get_y_axis(plane)))
+        for label in group.submobjects
+            corner = get_corner(label, UR)
+            @test all(isapprox.(corner[1:2], n2p(axis, get_value(label))[1:2] .- 0.1; atol = 1e-5))
+            @test all(g -> any(m -> m === g, family), _glyphs(label))
+        end
+    end
+    # an Axes keeps its own config: under the x ticks and left of the y
+    # ticks, 0.25 away, the digits (not the minus sign) under the tick
+    ax = Axes((-3.0, 3.0, 1.0), (-2.0, 2.0, 1.0))
+    x_labels, y_labels = add_coordinate_labels!(ax).submobjects
+    minus_one = x_labels.submobjects[3]
+    @test get_value(minus_one) == -1.0 && length(_glyphs(minus_one)) == 2
+    @test isapprox(get_top(minus_one)[2], -0.25; atol = 1e-5)
+    @test abs(get_center(_glyphs(minus_one)[2])[1] + 1.0) < abs(get_center(minus_one)[1] + 1.0)
+    @test isapprox(get_right(y_labels.submobjects[1])[1], -0.25; atol = 1e-5)
+    # the numbers join the axes, so a copy carries them
+    @test length(get_family(copy(ax))) == length(get_family(ax))
+    # add_numbers! on one line, with GL's defaults (its ticks, its exclusions)
+    line = NumberLine((-2.0, 2.0, 1.0); numbers_to_exclude = [0.0])
+    @test [get_value(n) for n in add_numbers!(line).submobjects] == [-2.0, -1.0, 1.0, 2.0]
+end
+
+@testset "a ComplexPlane is GL's subtype, labelled with complex numbers" begin
+    # Janim.jl: ComplexPlane was NumberPlane itself (an alias)
+    @test ComplexPlane !== NumberPlane && ComplexPlane <: NumberPlane
+    plane = ComplexPlane((-2.0, 2.0, 1.0), (-2.0, 2.0, 1.0))
+    @test plane isa NumberPlane && plane isa ComplexPlane && !(NumberPlane() isa ComplexPlane)
+    @test get_unit_size(plane) == 1.0
+    @test copy(plane) isa ComplexPlane
+    # GL 1.7.2: the default numbers are [-1, 0, 1, 2, -1j, 1j, 2j]
+    @test get_default_coordinate_values(plane) == [-1, 0, 1, 2, -1im, 1im, 2im]
+    @test get_default_coordinate_values(plane; skip_first = false)[1] == -2
+    labels = add_coordinate_labels!(plane)
+    @test any(m -> m === labels, plane.group.submobjects) && length(labels.submobjects) == 7
+    # "-1" "0" "1" "2" "-i" "i" "2i": a 1 before the unit is dropped
+    @test [length(_glyphs(l)) for l in labels.submobjects] == [2, 1, 1, 1, 2, 1, 2]
+    # every label, "i" and "-i" included, has its upper-right corner 0.1
+    # left of and below its point (GL 1.7: "i" right edge -0.100 top +0.900,
+    # "-i" right edge -0.100 top -1.100)
+    for (label, z) in zip(labels.submobjects, get_default_coordinate_values(plane))
+        @test all(isapprox.(get_corner(label, UR)[1:2], n2p(plane, z)[1:2] .- 0.1; atol = 1e-5))
+    end
+    # it is still a plane: the Axes API and the fields
+    @test plot(plane, x -> x) isa VMobject
+end

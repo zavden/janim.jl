@@ -65,13 +65,43 @@ mutable struct NumberLine <: CoordinateObject
     x_min::Float64
     x_max::Float64
     x_step::Float64
+    # what GL's NumberLine keeps for the numbers placed later
+    # (`get_number_mobject`, `add_numbers!`): where they go and what they skip
+    line_to_number_direction::Point3f
+    line_to_number_buff::Float64
+    num_decimal_places::Int
+    numbers_to_exclude::Vector{Float64}
     parents::Vector{Mobject}      # the node contract (the geometry lives in `group`)
 end
 # the old-arity constructor links the object as the parent of its group
-# (wrappers.jl), so an invalidation climbs group → object → the real parent
-NumberLine(g, axis, ticks, labels, x_min, x_max, x_step) =
-    _link_wrapper!(NumberLine(g, axis, ticks, labels, Float64(x_min), Float64(x_max),
-                              Float64(x_step), Mobject[]))
+# (wrappers.jl), so an invalidation climbs group → object → the real parent;
+# the number settings default to NumberLine's own
+NumberLine(
+    g,
+    axis,
+    ticks,
+    labels,
+    x_min,
+    x_max,
+    x_step,
+    direction = DOWN,
+    buff = MED_SMALL_BUFF,
+    places = 0,
+    exclude = Float64[],
+) = _link_wrapper!(NumberLine(
+    g,
+    axis,
+    ticks,
+    labels,
+    Float64(x_min),
+    Float64(x_max),
+    Float64(x_step),
+    Point3f(direction),
+    Float64(buff),
+    Int(places),
+    Float64[Float64(x) for x in exclude],
+    Mobject[],
+))
 
 "The tick values of a range, as manimlib's get_tick_range computes them."
 function tick_range(x_min::Real, x_max::Real, x_step::Real)
@@ -112,7 +142,19 @@ function NumberLine(x_range = (-8.0, 8.0, 1.0); width = nothing,
     end
 
     labels = VGroup()
-    nl = NumberLine(VGroup(), axis, ticks, labels, x_min, x_max, x_step)
+    nl = NumberLine(
+        VGroup(),
+        axis,
+        ticks,
+        labels,
+        x_min,
+        x_max,
+        x_step,
+        line_to_number_direction,
+        line_to_number_buff,
+        num_decimal_places,
+        numbers_to_exclude,
+    )
     add!(nl.group, axis, ticks, labels)
 
     if include_numbers
@@ -235,6 +277,96 @@ rotated, because it is.
 """
 get_vector(nl::NumberLine) = get_vector(nl.axis)
 
+"""
+    get_number_mobject(nl, x; direction, buff, unit=1, unit_tex="",
+                       num_decimal_places, font_size=36, kw...) → DecimalNumber
+
+ManimGL's number beside the tick of `x` (`number_line.py:161`): a
+[`DecimalNumber`](@ref) of `x / unit` placed `next_to!` the point of `x` in
+`direction`, `buff` away (the line's `line_to_number_direction` and
+`line_to_number_buff` unless given). `kw` goes to the `DecimalNumber`
+(`color`, `include_sign`…).
+
+Two of GL's lines make it read right:
+
+- a negative number under (or over) a tick is shifted so its DIGITS, not its
+  minus sign, sit on the tick;
+- with a `unit_tex` (a unit written after the digits, "i" on a
+  [`ComplexPlane`](@ref)) a 1 is dropped: "i" and "-i", not "1i" and "-1i".
+  They keep the corner "1i" and "-1i" were placed by, as in GL 1.7 (its
+  `move_to(center)` after the removal reads a view of the box that the
+  removal already refreshed, so it moves nothing).
+"""
+function get_number_mobject(
+    nl::NumberLine,
+    x::Real;
+    direction = nothing,
+    buff = nothing,
+    unit::Real = 1.0,
+    unit_tex::AbstractString = "",
+    num_decimal_places::Int = nl.num_decimal_places,
+    font_size = 36,
+    kw...,
+)
+    dir = direction === nothing ? nl.line_to_number_direction : Point3f(direction)
+    number = DecimalNumber(
+        x / unit;
+        num_decimal_places,
+        font_size,
+        unit = isempty(unit_tex) ? nothing : String(unit_tex),
+        kw...,
+    )
+    next_to!(
+        number,
+        number_to_point(nl, x),
+        dir;
+        buff = buff === nothing ? nl.line_to_number_buff : Float64(buff),
+    )
+    glyphs = number.group.submobjects
+    if x < 0 && dir[1] == 0
+        # the digits, not the minus sign, sit under the tick
+        shift!(number, Float32(get_width(glyphs[1]) / 2) * LEFT)
+    end
+    if abs(x) == unit && !isempty(unit_tex)
+        # "1i" reads "i", "-1i" reads "-i"; no recentring (see above)
+        if x > 0
+            remove!(number, glyphs[1])
+        else
+            minus, one, rest = glyphs[1], glyphs[2], glyphs[3]
+            remove!(number, one)
+            next_to!(minus, rest, LEFT; buff = get_width(minus) / 4)
+        end
+    end
+    return number
+end
+
+"""
+    add_numbers!(nl; x_values=get_tick_range(nl), excluding=numbers_to_exclude,
+                 font_size=24, kw...) → VGroup
+
+ManimGL's `NumberLine.add_numbers`: a [`get_number_mobject`](@ref) for every
+value (the line's ticks unless given), the excluded ones skipped, gathered in
+a `VGroup` that joins the line's labels and is returned. `kw` goes to
+`get_number_mobject` (`direction`, `buff`, `num_decimal_places`, `color`…).
+"""
+function add_numbers!(
+    nl::NumberLine;
+    x_values = nothing,
+    excluding = nothing,
+    font_size = 24,
+    kw...,
+)
+    values = x_values === nothing ? get_tick_range(nl) : x_values
+    skip = excluding === nothing ? nl.numbers_to_exclude : excluding
+    numbers = VGroup()
+    for x in values
+        any(y -> isapprox(x, y; atol = 1e-8), skip) && continue
+        add!(numbers, get_number_mobject(nl, x; font_size, kw...))
+    end
+    add!(nl.labels, numbers)
+    return numbers
+end
+
 # ═══════════════════════════════════════════════════════════════════════
 # Axes
 # ═══════════════════════════════════════════════════════════════════════
@@ -273,14 +405,31 @@ The faded lines are drawn at stroke width 1: a hairline grid behind a small blur
 disappears entirely, so if you plan to blur the background, thicken these
 rather than wondering where the grid went.
 """
-mutable struct NumberPlane <: CoordinateObject
+mutable struct NumberPlane{K} <: CoordinateObject
     group::VGroup
     axes::Axes
     background_lines::VGroup
     faded_lines::VGroup
     parents::Vector{Mobject}      # the node contract
 end
-NumberPlane(g, ax, bg, fd) = _link_wrapper!(NumberPlane(g, ax, bg, fd, Mobject[]))
+# `K` is the kind: `:real`, or `:complex` for a ComplexPlane (GL's subclass).
+# Every method written for `::NumberPlane` serves both; `::ComplexPlane`
+# methods are the subclass's own.
+NumberPlane{K}(g, ax, bg, fd) where {K} =
+    _link_wrapper!(NumberPlane{K}(g, ax, bg, fd, Mobject[]))
+NumberPlane(g, ax, bg, fd) = NumberPlane{:real}(g, ax, bg, fd)
+
+"""
+    ComplexPlane(x_range, y_range; kw...)
+
+ManimGL's `ComplexPlane(NumberPlane)`: a [`NumberPlane`](@ref) — it is one,
+`ComplexPlane <: NumberPlane`, and does everything a plane does — labelled
+with complex numbers. Every plane places them (`n2p(plane, 2 + 3im)`,
+`p2n(plane, point)`); this one adds GL's [`get_unit_size`](@ref),
+[`get_default_coordinate_values`](@ref) and an
+[`add_coordinate_labels!`](@ref) that writes `-1`, `0`, `1`, `i`, `2i`…
+"""
+const ComplexPlane = NumberPlane{:complex}
 
 # ManimGL's NumberPlane IS an Axes (`class NumberPlane(Axes)`); Janim's HAS
 # one, in `plane.axes`, and answers every verb of the Axes API by handing it
@@ -710,13 +859,16 @@ function _np_arange(start::Float64, stop::Float64, step::Float64)
 end
 
 
-function NumberPlane(x_range = (-8.0, 8.0, 1.0), y_range = (-4.0, 4.0, 1.0);
+NumberPlane(x_range = (-8.0, 8.0, 1.0), y_range = (-4.0, 4.0, 1.0); kw...) =
+    NumberPlane{:real}(x_range, y_range; kw...)
+
+function NumberPlane{K}(x_range = (-8.0, 8.0, 1.0), y_range = (-4.0, 4.0, 1.0);
                      width = nothing, height = nothing,
                      background_line_color = BLUE,
                      background_stroke_width::Real = 2.0,
                      faded_line_ratio::Int = 4,
                      faded_stroke_width::Real = 1.0,
-                     faded_opacity::Real = 0.25, z_index = nothing, kw...)
+                     faded_opacity::Real = 0.25, z_index = nothing, kw...) where {K}
     ax = Axes(x_range, y_range; width, height, kw...)
     bg, faded = VGroup(), VGroup()
     xr = get_tick_range(ax.x_axis)
@@ -764,7 +916,7 @@ function NumberPlane(x_range = (-8.0, 8.0, 1.0), y_range = (-4.0, 4.0, 1.0);
                     faded_stroke_width, faded_opacity)
         end
     end
-    pl = NumberPlane(VGroup(), ax, bg, faded)
+    pl = NumberPlane{K}(VGroup(), ax, bg, faded)
     add!(pl.group, faded, bg, ax.group)      # grid behind, axes on top
     z_index === nothing || set_z_index!(pl.group, z_index; recurse = false)   # the root only
     return pl
@@ -779,13 +931,6 @@ get_origin(pl::NumberPlane) = get_origin(pl.axes)
 # Extensions: ComplexPlane, PolarPlane, ThreeDAxes
 # ═══════════════════════════════════════════════════════════════════════
 
-"""
-    ComplexPlane(x_range, y_range; kw...)
-
-A NumberPlane that speaks complex numbers: `n2p(plane, 2+3im)` and
-`p2n(plane, point)`.
-"""
-const ComplexPlane = NumberPlane
 number_to_point(pl::NumberPlane, z::Number) = coords_to_point(pl, real(z), imag(z))
 function point_to_number(pl::NumberPlane, p)
     x, y = point_to_coords(pl, p)
@@ -795,6 +940,98 @@ end
 number_to_point(pl::NumberPlane, zs::AbstractArray{<:Number}) = map(z -> number_to_point(pl, z), zs)
 point_to_number(pl::NumberPlane, ps::Union{_PointArray,AbstractMatrix{<:Real}}) =
     _map_points(p -> point_to_number(pl, p), ps)
+
+# ── coordinate labels (ManimGL's add_coordinate_labels) ─────────────────
+
+"""
+    add_coordinate_labels!(ax; x_values, y_values, excluding=[0], kw...) → VGroup
+
+ManimGL's numbers along both axes (`coordinate_systems.py:520`):
+[`add_numbers!`](@ref) on the x axis and on the y axis, each beside its tick,
+and a `VGroup(x_numbers, y_numbers)` returned (the numbers join the axes,
+so they move, fade and copy with them). On an `Axes` the x numbers go under
+their ticks and the y numbers to the left of theirs, 0.25 away, and a
+negative number keeps its digits, not its minus, under the tick; on a
+[`NumberPlane`](@ref) they go down-left of where the lines meet the axes,
+`SMALL_BUFF` away, as GL's plane configures its axes (`direction` and `buff`
+move them). `kw` goes to [`get_number_mobject`](@ref) (`font_size = 24`,
+`num_decimal_places`, `color`…).
+
+This is GL's call; `include_numbers = true` on the constructor is Janim's
+lighter one (plain text labels, born with the axes).
+"""
+function add_coordinate_labels!(
+    cs::_AxesLike;
+    x_values = nothing,
+    y_values = nothing,
+    excluding = (0.0,),
+    kw...,
+)
+    ax = _axes_of(cs)
+    # GL's plane gives its axes line_to_number_direction = DL, buff = SMALL_BUFF
+    opts = cs isa NumberPlane ? merge((direction = DL, buff = SMALL_BUFF), values(kw)) : values(kw)
+    labels = VGroup()
+    for (axis, xs) in ((ax.x_axis, x_values), (ax.y_axis, y_values))
+        add!(labels, add_numbers!(axis; x_values = xs, excluding, opts...))
+    end
+    return labels
+end
+
+"""
+    get_unit_size(plane::ComplexPlane) → Float64
+
+The scene length of one unit of the real axis (GL's `ComplexPlane.get_unit_size`).
+"""
+get_unit_size(pl::ComplexPlane) = get_unit_size(pl.axes.x_axis)
+
+"""
+    get_default_coordinate_values(plane::ComplexPlane; skip_first=true) → Vector{ComplexF64}
+
+The numbers GL's complex plane labels by default: the ticks of the real axis,
+then the nonzero ticks of the imaginary axis as imaginary numbers, the first
+tick of each axis left out (`skip_first = false` keeps it; GL 1.7 ignores the
+flag, here it counts).
+"""
+function get_default_coordinate_values(pl::ComplexPlane; skip_first::Bool = true)
+    first_index = skip_first ? 2 : 1
+    reals = get_tick_range(pl.axes.x_axis)[first_index:end]
+    imags = get_tick_range(pl.axes.y_axis)[first_index:end]
+    return ComplexF64[complex.(reals); [complex(0.0, y) for y in imags if abs(y) >= 1e-8]]
+end
+
+"""
+    add_coordinate_labels!(plane::ComplexPlane; numbers, skip_first=true, font_size=36, kw...) → VGroup
+
+GL's complex labels (`coordinate_systems.py:762`): each number beside the
+axis it is closer to, the imaginary ones with an "i" — "-1", "0", "1", "2",
+"-i", "i", "2i" on `ComplexPlane((-2, 2, 1), (-2, 2, 1))` — down-left of its
+point, `SMALL_BUFF` away; every label has its upper-right corner there, "i"
+and "-i" included. The labels are added to the plane, and returned (GL
+returns the plane and keeps them as `coordinate_labels`; Julia has no
+attribute to keep them in).
+"""
+function add_coordinate_labels!(
+    pl::ComplexPlane;
+    numbers = nothing,
+    skip_first::Bool = true,
+    font_size = 36,
+    kw...,
+)
+    zs = numbers === nothing ? get_default_coordinate_values(pl; skip_first) : numbers
+    opts = merge((direction = DL, buff = SMALL_BUFF), values(kw))
+    labels = VGroup()
+    for number in zs
+        z = complex(number)
+        label = if abs(imag(z)) > abs(real(z))
+            get_number_mobject(pl.axes.y_axis, imag(z); font_size, unit_tex = "i", opts...)
+        else
+            get_number_mobject(pl.axes.x_axis, real(z); font_size, opts...)
+        end
+        add!(labels, label)
+    end
+    add!(pl, labels)
+    return labels
+end
 
 """
     PolarPlane(; r_max=4.0, n_radii=8, n_circles=4, kw...)
@@ -963,8 +1200,19 @@ _align_pair!(a::CoordinateObject, b::CoordinateObject, padding::Symbol) =
 # with the copy, as in GL.
 "A NumberLine wrapper around an already-copied group: its axis, ticks and labels are that group's first three children."
 function _numberline_over(g::VGroup, m::NumberLine)
-    nl = NumberLine(g, g.submobjects[1], g.submobjects[2], g.submobjects[3],
-                    m.x_min, m.x_max, m.x_step)
+    nl = NumberLine(
+        g,
+        g.submobjects[1],
+        g.submobjects[2],
+        g.submobjects[3],
+        m.x_min,
+        m.x_max,
+        m.x_step,
+        m.line_to_number_direction,
+        m.line_to_number_buff,
+        m.num_decimal_places,
+        m.numbers_to_exclude,
+    )
     _rebind_wrapper_calls!(g, m, nl)
     return nl
 end
@@ -978,11 +1226,11 @@ function _axes_over(g::VGroup, m::Axes)
     return ax
 end
 _copy_coord(m::Axes) = _axes_over(copy(m.group), m)
-function _copy_coord(m::NumberPlane)
+function _copy_coord(m::NumberPlane{K}) where {K}
     g = copy(m.group)                       # children: faded, background, axes
     fd, bg = g.submobjects[1]::VGroup, g.submobjects[2]::VGroup
     ax = _axes_over(g.submobjects[3]::VGroup, m.axes)
-    pl = NumberPlane(g, ax, bg, fd)
+    pl = NumberPlane{K}(g, ax, bg, fd)
     _rebind_wrapper_calls!(g, m, pl)
     return pl
 end

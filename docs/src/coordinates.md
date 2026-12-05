@@ -98,6 +98,24 @@ A [`NumberPlane`](@ref) is an `Axes` with a grid behind it, and it answers
 every verb above — `plot`, `get_area`, `get_x_unit_size`, `c2p` — for its
 own axes, so it goes wherever an `Axes` goes (a `VectorField` or
 `StreamLines` too). On a plane `n2p(plane, 2 + 3im)` places a complex number.
+A [`ComplexPlane`](@ref) is a plane (`ComplexPlane <: NumberPlane`) that
+labels itself with complex numbers.
+
+## Numbers on the axes
+
+`include_numbers = true` writes plain labels as the axes are built. ManimGL's
+way is a call afterwards, and it is here too:
+
+```julia
+labels = add_coordinate_labels!(ax)        # VGroup(x_numbers, y_numbers)
+add_coordinate_labels!(plane)              # down-left of each line, as GL's plane
+add_coordinate_labels!(ComplexPlane())     # "-1", "1", "i", "2i"…
+add_numbers!(get_x_axis(ax); x_values = [-2, 2], font_size = 30)
+```
+
+Each number is a [`DecimalNumber`](@ref) made by
+[`get_number_mobject`](@ref): beside its tick, a negative one shifted so its
+digits (not its minus) sit under it, and on a complex plane "i" for "1i".
 
 [`PolarPlane`](@ref) adds [`polar_to_point`](@ref).
 [`ThreeDAxes`](@ref) takes a third range and works with the 3D camera; see

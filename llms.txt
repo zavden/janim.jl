@@ -305,6 +305,14 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   get_x_axis/get_y_axis, get_x_unit_size/get_y_unit_size — so VectorField and
   StreamLines take a plane. plot!(graph, ax, f) re-samples IN PLACE over the
   graph's own x range (read off its ends; an explicit x_range wins).
+  add_coordinate_labels!(ax) is GL's numbering (DecimalNumbers through
+  get_number_mobject/add_numbers!, returned as VGroup(x_numbers, y_numbers)
+  and joined to the axes): under the x ticks and left of the y ticks on an
+  Axes, down-left SMALL_BUFF away on a plane, a negative number with its
+  digits under the tick. ComplexPlane is GL's subtype (ComplexPlane <:
+  NumberPlane), with get_unit_size and complex labels "-1", "0", "i",
+  "2i"… (add_coordinate_labels!(plane) adds and returns them; "i" and "-i"
+  keep GL 1.7's corner). include_numbers = true is the lighter text labels.
 - Style in one call: set_style!(m; fill_color, fill_opacity,
   stroke_color, stroke_opacity, stroke_width, shading, recurse=true) — what
   you do not name is not touched; fade!(m, 0.5) is set_opacity!(m, 0.5) under
