@@ -172,7 +172,7 @@ function VectorField(func, coordinate_system;
     max_len = if max_vect_len === nothing
         Float64(max_vect_len_to_step_size) * sqrt(sum(abs2, pts[2] - pts[1]))
     else
-        Float64(max_vect_len) * get_unit_size(coordinate_system.x_axis)
+        Float64(max_vect_len) * get_unit_size(get_x_axis(coordinate_system))
     end
 
     if magnitude_range === nothing && color === nothing
@@ -314,7 +314,7 @@ function StreamLines(func, coordinate_system;
     base_coords = _sample_coords(cs, density)
     D = length(first(base_coords))
     nf = noise_factor === nothing ?
-         (get_unit_size(cs.x_axis) / density) * 0.5 : Float64(noise_factor)
+         (get_unit_size(get_x_axis(cs)) / density) * 0.5 : Float64(noise_factor)
 
     g = VGroup()
     counter = 0

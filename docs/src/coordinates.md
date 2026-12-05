@@ -27,6 +27,15 @@ get_unit_size(axis)        # scene units per data unit
 either unless the ranges happen to be symmetric: `Axes((0, 10, 1), (0, 5, 1))`
 has its origin in the bottom-left corner of the grid.
 
+The maps take arrays too, as ManimGL's do, and every element is the scalar
+call:
+
+```julia
+c2p(ax, xs, ys)            # a Vector{Point3f}
+xs, ys = p2c(ax, points)   # two vectors
+n2p(axis, xs)              # number_to_point over an array, its shape kept
+```
+
 **Anything you place on a plot goes through `c2p`.** That is what keeps a
 label, a dot and a graph agreeing with each other when the axes move.
 
@@ -41,7 +50,9 @@ plot(ax, sin; x_range = (-PI, PI), n = 200)
 
 `n` is the number of sample points. The result is an ordinary VMobject, so
 [`ShowCreation`](@ref) draws it, [`Transform`](@ref) morphs it into another
-graph and `get_color` reads its colour.
+graph and `get_color` reads its colour. `plot!(graph, ax, f)` samples a new
+function INTO it, over the graph's own x range, without allocating — the
+form for an updater.
 
 Around a graph:
 
@@ -81,7 +92,12 @@ ThreeDAxes((-3.0, 3.0, 1.0), (-3.0, 3.0, 1.0), (-2.0, 2.0, 1.0))
 
 A [`NumberLine`](@ref) on its own is the right tool for a one-dimensional
 argument — a parameter sweep, a proof about the reals — and it answers
-[`number_to_point`](@ref) and [`point_to_number`](@ref).
+[`number_to_point`](@ref) and [`point_to_number`](@ref) (`n2p`/`p2n`).
+
+A [`NumberPlane`](@ref) is an `Axes` with a grid behind it, and it answers
+every verb above — `plot`, `get_area`, `get_x_unit_size`, `c2p` — for its
+own axes, so it goes wherever an `Axes` goes (a `VectorField` or
+`StreamLines` too). On a plane `n2p(plane, 2 + 3im)` places a complex number.
 
 [`PolarPlane`](@ref) adds [`polar_to_point`](@ref).
 [`ThreeDAxes`](@ref) takes a third range and works with the 3D camera; see

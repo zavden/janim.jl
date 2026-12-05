@@ -294,6 +294,17 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   the jump; FunctionGraph(f; x_range=(-8, 8, 0.25)) is y=f(x) in scene units
   (born #DDDDDD, which is what GL's really is: it swallows its own `color`);
   get_parametric_curve(ax, t -> (x, y)) draws one through the axes' map.
+- Coordinate systems: c2p(ax, x, y) / p2c(ax, point), and n2p/p2n on a
+  NumberLine or a plane (complex numbers there: n2p(plane, 2 + 3im)). They
+  take arrays as in ManimGL: c2p(ax, xs, ys) is a vector of Point3f, p2c(ax,
+  points) is (xs, ys), n2p(line, xs) keeps the shape of xs, each element the
+  scalar call to the bit (c2p.(Ref(ax), xs, ys) is the same). ThreeDAxes
+  answers p2c with (x, y, z). A NumberPlane answers every Axes verb for its
+  own `plane.axes` (GL's plane IS an Axes): plot, plot!, get_area,
+  get_graph_label, get_v_line, get_h_line, get_parametric_curve,
+  get_x_axis/get_y_axis, get_x_unit_size/get_y_unit_size — so VectorField and
+  StreamLines take a plane. plot!(graph, ax, f) re-samples IN PLACE over the
+  graph's own x range (read off its ends; an explicit x_range wins).
 - Style in one call: set_style!(m; fill_color, fill_opacity,
   stroke_color, stroke_opacity, stroke_width, shading, recurse=true) — what
   you do not name is not touched; fade!(m, 0.5) is set_opacity!(m, 0.5) under

@@ -185,6 +185,23 @@ function point_to_number(nl::NumberLine, p)
 end
 
 """
+    n2p(nl, x) → Point3f
+
+ManimGL's short name for [`number_to_point`](@ref): on a
+[`NumberLine`](@ref) a number, on a [`NumberPlane`](@ref) or
+[`ComplexPlane`](@ref) a complex number (`n2p(plane, 2 + 3im)`).
+"""
+const n2p = number_to_point
+
+"""
+    p2n(nl, point) → Float64 (a ComplexF64 on a plane)
+
+ManimGL's short name for [`point_to_number`](@ref), the inverse of
+[`n2p`](@ref).
+"""
+const p2n = point_to_number
+
+"""
     get_unit_size(nl) → Float64
 
 How many SCENE units one unit of the number line is worth — the scale factor
@@ -237,6 +254,43 @@ mutable struct Axes <: CoordinateObject
     parents::Vector{Mobject}      # the node contract
 end
 Axes(g, x, y) = _link_wrapper!(Axes(g, x, y, Mobject[]))
+
+"""
+    NumberPlane(x_range=(-8,8,1), y_range=(-4,4,1); width, height,
+                background_line_color=BLUE, background_stroke_width=2.0,
+                faded_line_ratio=4, faded_stroke_width=1.0,
+                faded_opacity=0.25, z_index, kw...)
+
+Axes plus their grid: the background lines (one per tick, minus the two that
+would sit on the axes themselves) and `faded_line_ratio` fainter ones between
+each pair — ManimGL's count (`coordinate_systems.py:689-711`):
+the grid is sampled at `1 + faded_line_ratio` lines per unit with numpy's
+`arange` (`_np_arange`), and the samples on a tick (every
+`1 + faded_line_ratio`-th one) and on the zero line (|x| < 1e-8) are skipped,
+so the faded lines are the INTERIOR ones. `faded_line_ratio = 0` draws none.
+
+The faded lines are drawn at stroke width 1: a hairline grid behind a small blur σ
+disappears entirely, so if you plan to blur the background, thicken these
+rather than wondering where the grid went.
+"""
+mutable struct NumberPlane <: CoordinateObject
+    group::VGroup
+    axes::Axes
+    background_lines::VGroup
+    faded_lines::VGroup
+    parents::Vector{Mobject}      # the node contract
+end
+NumberPlane(g, ax, bg, fd) = _link_wrapper!(NumberPlane(g, ax, bg, fd, Mobject[]))
+
+# ManimGL's NumberPlane IS an Axes (`class NumberPlane(Axes)`); Janim's HAS
+# one, in `plane.axes`, and answers every verb of the Axes API by handing it
+# that Axes. Each verb is ONE method over this Union, not one per type: a
+# second keyword method on `plot!` would put every call on the dynamic keyword
+# path, and `plot!` is the hot-loop graph (see the note at the bottom).
+const _AxesLike = Union{Axes,NumberPlane}
+"The Axes a coordinate system answers with: itself, or a plane's own."
+_axes_of(ax::Axes) = ax
+_axes_of(pl::NumberPlane) = pl.axes
 
 "A block of NumberLine keywords, written as a NamedTuple, a Dict or pairs."
 _axis_kw(x::NamedTuple) = x
@@ -323,9 +377,11 @@ end
     get_x_axis(ax) → NumberLine
 
 The horizontal axis as its own mobject — to restyle it, label it, or ask it for
-[`get_unit_size`](@ref).
+[`get_unit_size`](@ref). A [`NumberPlane`](@ref) and a [`ThreeDAxes`](@ref)
+answer it too.
 """
 get_x_axis(ax::Axes) = ax.x_axis
+get_x_axis(pl::NumberPlane) = pl.axes.x_axis
 
 """
     get_y_axis(ax) → NumberLine
@@ -333,6 +389,24 @@ get_x_axis(ax::Axes) = ax.x_axis
 The vertical axis as its own mobject. See [`get_x_axis`](@ref).
 """
 get_y_axis(ax::Axes) = ax.y_axis
+get_y_axis(pl::NumberPlane) = pl.axes.y_axis
+
+"""
+    get_x_unit_size(ax) → Float64
+
+How many scene units one unit of the x axis is worth: the
+[`get_unit_size`](@ref) of that axis (ManimCE's name). An `Axes` given a
+`width` and a `height` has two different ones; see [`get_y_unit_size`](@ref).
+"""
+get_x_unit_size(cs::_AxesLike) = get_unit_size(_axes_of(cs).x_axis)
+
+"""
+    get_y_unit_size(ax) → Float64
+
+How many scene units one unit of the y axis is worth. See
+[`get_x_unit_size`](@ref).
+"""
+get_y_unit_size(cs::_AxesLike) = get_unit_size(_axes_of(cs).y_axis)
 
 """
     get_origin(ax) → Point3f
@@ -384,6 +458,38 @@ coordinates, the inverse of [`c2p`](@ref).
 """
 const p2c = point_to_coords
 
+# ── the maps on arrays (ManimGL's) ──────────────────────────────────────
+#
+# GL's c2p/p2c/n2p/p2n take arrays as well as numbers, and a Manim user
+# writes `c2p(ax, xs, ys)` with vectors. Broadcasting (`c2p.(Ref(ax), xs,
+# ys)`) is the Julia spelling and keeps working; these methods are the Manim
+# spelling over it, so every element is the scalar call, bit for bit. The
+# scalar methods are untouched (they are more specific).
+
+"Numbers, or arrays of them: what an array form of a map takes."
+const _Numbers = Union{Real,AbstractArray{<:Real}}
+
+"""
+Arrays of points, in any shape a map gives back (a vector of `Point3f`, a
+matrix of them, a vector of tuples or vectors). A bare `Point3f` is ONE
+point, not an array (its elements are numbers). Each element must have three
+components (`_point3` says so when it has not).
+"""
+const _PointArray = AbstractArray{<:Union{StaticVector,Tuple{Vararg{Real}},AbstractVector{<:Real}}}
+
+"Element-wise over an array of points (its shape kept), or over the rows of an n×3 matrix."
+_map_points(f, ps::_PointArray) = map(p -> f(_point3(p)), ps)
+_map_points(f, ps::AbstractMatrix{<:Real}) = map(f, _point_rows(ps))
+
+number_to_point(nl::NumberLine, xs::AbstractArray{<:Real}) = map(x -> number_to_point(nl, x), xs)
+point_to_number(nl::NumberLine, ps::Union{_PointArray,AbstractMatrix{<:Real}}) =
+    _map_points(p -> point_to_number(nl, p), ps)
+coords_to_point(ax::Axes, xs::_Numbers, ys::_Numbers) = coords_to_point.(Ref(ax), xs, ys)
+point_to_coords(ax::Axes, ps::Union{_PointArray,AbstractMatrix{<:Real}}) = (
+    _map_points(p -> point_to_number(ax.x_axis, p), ps),
+    _map_points(p -> point_to_number(ax.y_axis, p), ps),
+)
+
 # ═══════════════════════════════════════════════════════════════════════
 # Graphs over an Axes
 # ═══════════════════════════════════════════════════════════════════════
@@ -404,8 +510,9 @@ colour is the readable thing to do anyway.
 jump a naive sampler produces. Subpath indices are first-class in the
 engine, so this is three lines here; in Manim it is a documented hack.
 """
-function plot(ax::Axes, f; x_range = nothing, n::Int = 100, color = GREY_A,
+function plot(cs::_AxesLike, f; x_range = nothing, n::Int = 100, color = GREY_A,
               stroke_width::Real = 4.0, discontinuities = Float64[])
+    ax = _axes_of(cs)
     xa = ax.x_axis
     x0, x1 = x_range === nothing ? (xa.x_min, xa.x_max) :
              (Float64(x_range[1]), Float64(x_range[2]))
@@ -464,7 +571,8 @@ axis's ends. Nothing is stored for it: the domain is read off the geometry,
 as the map is, and as ManimGL's `bind_graph_to_func` keeps the x of every
 point. An explicit `x_range` still wins.
 """
-function plot!(graph::VMobject, ax::Axes, f; x_range = nothing, n::Int = 100)
+function plot!(graph::VMobject, cs::_AxesLike, f; x_range = nothing, n::Int = 100)
+    ax = _axes_of(cs)
     pts = get_points(graph)
     np = length(pts)
     np >= 3 || throw(ArgumentError(
@@ -502,8 +610,8 @@ The difference from [`plot`](@ref) is what the function is of: `plot` takes
 `y = f(x)` and samples x, this one takes any `t → (x, y)`, so it draws loops
 and curves that double back. Only the first two components are read, as in GL.
 """
-get_parametric_curve(ax::Axes, f; kw...) =
-    ParametricCurve(t -> (p = f(t); coords_to_point(ax, p[1], p[2])); kw...)
+get_parametric_curve(cs::_AxesLike, f; kw...) =
+    ParametricCurve(t -> (p = f(t); coords_to_point(cs, p[1], p[2])); kw...)
 
 """
     get_area(ax, graph_f, x0, x1; color=BLUE, opacity=0.35, n=100)
@@ -516,8 +624,9 @@ trusted on a self-touching outline. Ours is filled by real winding, so
 the exact polygon just works — this is one of the places where the renderer
 being ours pays off directly.
 """
-function get_area(ax::Axes, f, x0::Real, x1::Real; color = BLUE,
+function get_area(cs::_AxesLike, f, x0::Real, x1::Real; color = BLUE,
                   opacity::Real = 0.35, n::Int = 100)
+    ax = _axes_of(cs)
     xs = range(Float64(x0), Float64(x1); length = max(n, 2))
     pts = [coords_to_point(ax, x, f(x)) for x in xs]
     push!(pts, coords_to_point(ax, x1, 0.0))
@@ -542,9 +651,10 @@ A label pinned to a point of the graph, placed through the map so it follows
 the axes. `via` is the label's route: `:text` (FreeType), or `:math`,
 `:latex`, `:typst`, `:auto` for a [`Tex`](@ref) by that route.
 """
-function get_graph_label(ax::Axes, graph::VMobject, text::AbstractString;
+function get_graph_label(cs::_AxesLike, graph::VMobject, text::AbstractString;
                          x = nothing, direction = UR, buff::Real = 0.2,
                          size::Real = 0.5, color = WHITE, via::Symbol = :text)
+    ax = _axes_of(cs)
     lab = _label_via(text, via; size, color)
     anchor = x === nothing ? get_points(graph)[end] :
              coords_to_point(ax, x, point_to_coords(ax, get_points(graph)[end])[2])
@@ -559,14 +669,16 @@ function get_graph_label(ax::Axes, graph::VMobject, text::AbstractString;
 end
 
 "Vertical line from the x axis up to a point of the graph (Manim's get_v_line)."
-function get_v_line(ax::Axes, x::Real, y::Real; color = GREY_B, stroke_width::Real = 2.0)
+function get_v_line(cs::_AxesLike, x::Real, y::Real; color = GREY_B, stroke_width::Real = 2.0)
+    ax = _axes_of(cs)
     l = Line(coords_to_point(ax, x, 0), coords_to_point(ax, x, y))
     set_stroke!(l; color, width = stroke_width)
     return l
 end
 
 "Horizontal line from the y axis across to a point (Manim's get_h_line)."
-function get_h_line(ax::Axes, x::Real, y::Real; color = GREY_B, stroke_width::Real = 2.0)
+function get_h_line(cs::_AxesLike, x::Real, y::Real; color = GREY_B, stroke_width::Real = 2.0)
+    ax = _axes_of(cs)
     l = Line(coords_to_point(ax, 0, y), coords_to_point(ax, x, y))
     set_stroke!(l; color, width = stroke_width)
     return l
@@ -597,32 +709,6 @@ function _np_arange(start::Float64, stop::Float64, step::Float64)
     return [start + i * delta for i in 0:len-1]
 end
 
-"""
-    NumberPlane(x_range=(-8,8,1), y_range=(-4,4,1); width, height,
-                background_line_color=BLUE, background_stroke_width=2.0,
-                faded_line_ratio=4, faded_stroke_width=1.0,
-                faded_opacity=0.25, z_index, kw...)
-
-Axes plus their grid: the background lines (one per tick, minus the two that
-would sit on the axes themselves) and `faded_line_ratio` fainter ones between
-each pair — ManimGL's count (`coordinate_systems.py:689-711`):
-the grid is sampled at `1 + faded_line_ratio` lines per unit with numpy's
-`arange` (`_np_arange`), and the samples on a tick (every
-`1 + faded_line_ratio`-th one) and on the zero line (|x| < 1e-8) are skipped,
-so the faded lines are the INTERIOR ones. `faded_line_ratio = 0` draws none.
-
-The faded lines are drawn at stroke width 1: a hairline grid behind a small blur σ
-disappears entirely, so if you plan to blur the background, thicken these
-rather than wondering where the grid went.
-"""
-mutable struct NumberPlane <: CoordinateObject
-    group::VGroup
-    axes::Axes
-    background_lines::VGroup
-    faded_lines::VGroup
-    parents::Vector{Mobject}      # the node contract
-end
-NumberPlane(g, ax, bg, fd) = _link_wrapper!(NumberPlane(g, ax, bg, fd, Mobject[]))
 
 function NumberPlane(x_range = (-8.0, 8.0, 1.0), y_range = (-4.0, 4.0, 1.0);
                      width = nothing, height = nothing,
@@ -685,6 +771,7 @@ function NumberPlane(x_range = (-8.0, 8.0, 1.0), y_range = (-4.0, 4.0, 1.0);
 end
 
 coords_to_point(pl::NumberPlane, x::Real, y::Real) = coords_to_point(pl.axes, x, y)
+coords_to_point(pl::NumberPlane, xs::_Numbers, ys::_Numbers) = coords_to_point(pl.axes, xs, ys)
 point_to_coords(pl::NumberPlane, p) = point_to_coords(pl.axes, p)
 get_origin(pl::NumberPlane) = get_origin(pl.axes)
 
@@ -699,11 +786,15 @@ A NumberPlane that speaks complex numbers: `n2p(plane, 2+3im)` and
 `p2n(plane, point)`.
 """
 const ComplexPlane = NumberPlane
-number_to_point(pl::NumberPlane, z::Complex) = coords_to_point(pl, real(z), imag(z))
+number_to_point(pl::NumberPlane, z::Number) = coords_to_point(pl, real(z), imag(z))
 function point_to_number(pl::NumberPlane, p)
     x, y = point_to_coords(pl, p)
     return complex(x, y)
 end
+# the array forms, as on a NumberLine: complex numbers in, points out, and back
+number_to_point(pl::NumberPlane, zs::AbstractArray{<:Number}) = map(z -> number_to_point(pl, z), zs)
+point_to_number(pl::NumberPlane, ps::Union{_PointArray,AbstractMatrix{<:Real}}) =
+    _map_points(p -> point_to_number(pl, p), ps)
 
 """
     PolarPlane(; r_max=4.0, n_radii=8, n_circles=4, kw...)
@@ -804,12 +895,27 @@ function ThreeDAxes(x_range = (-4.0, 4.0, 1.0), y_range = (-4.0, 4.0, 1.0),
 end
 
 get_origin(ax::ThreeDAxes) = number_to_point(ax.x_axis, 0)
+get_x_axis(ax::ThreeDAxes) = ax.x_axis
+get_y_axis(ax::ThreeDAxes) = ax.y_axis
 function coords_to_point(ax::ThreeDAxes, x::Real, y::Real, z::Real)
     o = get_origin(ax)
     return Point3f(o + (number_to_point(ax.x_axis, x) - o) +
                    (number_to_point(ax.y_axis, y) - o) +
                    (number_to_point(ax.z_axis, z) - o))
 end
+coords_to_point(ax::ThreeDAxes, xs::_Numbers, ys::_Numbers, zs::_Numbers) =
+    coords_to_point.(Ref(ax), xs, ys, zs)
+# GL's p2c on three axes: each projects the point onto itself (as on an Axes)
+point_to_coords(ax::ThreeDAxes, p) = (
+    point_to_number(ax.x_axis, p),
+    point_to_number(ax.y_axis, p),
+    point_to_number(ax.z_axis, p),
+)
+point_to_coords(ax::ThreeDAxes, ps::Union{_PointArray,AbstractMatrix{<:Real}}) = (
+    _map_points(p -> point_to_number(ax.x_axis, p), ps),
+    _map_points(p -> point_to_number(ax.y_axis, p), ps),
+    _map_points(p -> point_to_number(ax.z_axis, p), ps),
+)
 
 # ═══════════════════════════════════════════════════════════════════════
 # Living in a scene: every coordinate object IS its group

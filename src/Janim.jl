@@ -305,7 +305,8 @@ export set_key!, add_key!, get_keys, has_key, find_by_key, get_all_keys,
 # coordinate objects and annotations
 export NumberLine, Axes, NumberPlane, ComplexPlane, PolarPlane, ThreeDAxes,
     coords_to_point, point_to_coords, c2p, p2c, number_to_point, point_to_number,
-    get_unit_size, get_tick_range, tick_range, get_origin,
+    n2p, p2n, get_unit_size, get_x_unit_size, get_y_unit_size,
+    get_tick_range, tick_range, get_origin,
     get_x_axis, get_y_axis, plot, plot!, get_area, get_graph_label,
     get_v_line, get_h_line, polar_to_point,
     # the free-standing curve, and the graph through the axes
