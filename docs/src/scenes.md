@@ -205,6 +205,20 @@ render can resume from a checkpoint an opaque one left behind and still produce
 correct alpha. See [`checkpoint_states`](@ref), [`checkpoint_valid`](@ref) and
 [`clear_checkpoints!`](@ref).
 
+With a valid snapshot the prefix draws nothing, but it is not frozen: each
+`play!` jumps its animation to the end, gives the updaters every skipped
+frame's `dt` and then finishes the animation, in ManimGL 1.7's order, and each
+`wait!` runs its frames. So a clock kept in a closure, or a mobject that only a
+layer holds, keeps time, and an animated mobject with an updater ends where
+the full render leaves it. The snapshot keeps the roots, not the internal
+state of updaters: an updater whose state follows an animation's middle frames
+(the trail of a moving dot) is the case where replaying from zero is the
+reliable route. And since the updaters run frame by frame, all the skip saves
+over a simulated prefix (`--from` a frame number, which draws nothing before
+its range either) is each animation's per-frame interpolation: 200 dots with a
+`dt` updater each and a 40 s prefix at 30 fps take 0.25 s skipped against
+0.26 s simulated.
+
 ## Inspecting a scene without rendering it
 
 ```julia

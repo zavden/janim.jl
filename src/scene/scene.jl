@@ -787,7 +787,7 @@ function _advance!(scene::Scene, dt::Real; alpha_at = nothing, draw::Bool = true
     # statement — "this frame does not need to leave the GPU" — and every one
     # of them relies on determinism for the frames that DO get drawn to be
     # identical to the full render's. (`draw = false` is the skipped prefix of
-    # `--from` simulating a conditional wait — state only, no GPU.)
+    # `--from`, whose plays and waits tick the updaters — state only, no GPU.)
     should_draw = draw &&
                   (scene.capture_t === nothing ||
                    (t_prev < scene.capture_t <= scene.t + 1e-12)) &&
@@ -875,16 +875,19 @@ function play!(scene::Scene, anims::Animation...; run_time = nothing)
     empty!(scene.companions)
     _show_companions!(scene, anim)
 
-    # Skip mode: everything before the target checkpoint costs only the
-    # construction of its objects. The animation is still begun and finished,
-    # so the mobjects land on their final pose and the user's variables stay
-    # meaningful; the clock advances arithmetically. What is skipped is what
-    # actually costs: the updater loop, the draw and the encode.
+    # Skip mode (before the label of `--from`), in ManimGL 1.7's order
+    # (#2481): the animation jumps to its end, the updaters get every skipped
+    # frame's dt — the snapshot restores the roots, not a clock kept in a
+    # closure nor what only a layer holds — and finish! has the last word on
+    # the animated mobject, as in a full render. Nothing is interpolated frame
+    # by frame and nothing is drawn; the frame_hook still runs once per frame.
     if scene.skipping
-        finish!(anim)
+        interpolate!(anim, 1.0)
         n = max(1, round(Int, rt * scene.fps))
-        scene.t += n / scene.fps
-        scene.frames += n
+        for _ in 1:n
+            _advance!(scene, 1 / scene.fps; draw = false)
+        end
+        finish!(anim)
         clean_up!(anim, scene)
         empty!(scene.companions)
         return scene
@@ -936,23 +939,17 @@ function wait!(scene::Scene, t::Real = 1.0; stop_condition = nothing)
     t = _check_duration(t, scene.fps, "wait duration")
     scene.anim_index += 1
     push!(scene.anim_starts, scene.frames + 1)
-    if scene.skipping                       # fast-forward, clock only
+    if scene.skipping
+        # A skipped wait runs its loop without drawing: the updaters get every
+        # frame's dt, as in ManimGL, so what only a layer holds and a clock
+        # kept in a closure keep time. A CONDITIONAL wait stops where the full
+        # render stops — ManimGL never skips it (`override_skip_animations`,
+        # `scene.py:518`) — so the act map after the checkpoint stays in step
+        # with the video's.
         n = max(1, round(Int, t * scene.fps))
-        if stop_condition === nothing
-            scene.t += n / scene.fps
-            scene.frames += n
-            return scene
-        end
-        # A CONDITIONAL wait is never skipped — ManimGL passes
-        # `override_skip_animations=True` for it (`scene.py:518`), because the
-        # condition needs the simulation. The updaters run and the clock moves
-        # frame by frame, nothing is drawn or encoded, and the count is the
-        # full render's: moving the clock by `max_time` whole (1800 frames for
-        # a wait the full render stops after 15) would put the act map after
-        # the checkpoint out of step with the video's.
         for _ in 1:n
             _advance!(scene, 1 / scene.fps; draw = false)
-            stop_condition() && break
+            stop_condition === nothing || (stop_condition() && break)
         end
         return scene
     end
@@ -1002,9 +999,9 @@ ManimGL's default.
 **It is still deterministic**: the clock is the frame counter, as in every
 other verb here, so the same condition stops on the same frame every run.
 
-**Under `--from` it is not free**: the skipped prefix fast-forwards
-an ordinary `wait!` by arithmetic, but a conditional one is SIMULATED —
-updaters running, nothing drawn — exactly as ManimGL never skips it
+**Under `--from` it stops where the full render stops**: the skipped prefix
+runs every wait frame by frame without drawing, and a conditional one is
+asked after each frame, exactly as ManimGL never skips it
 (`override_skip_animations`, `scene.py:518`). That is what keeps the frame
 numbering after the checkpoint equal to the full render's.
 """

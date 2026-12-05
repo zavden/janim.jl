@@ -19,11 +19,12 @@
 #
 #   · RECORD (a normal run): passing the marker stores a deep copy of the
 #     scene's state under (file, label, prefix hash).
-#   · SKIP (`--from act2`): every play!/wait! BEFORE the marker becomes a
-#     no-op — it advances the clock and lands the animation on its final pose,
-#     but simulates no updaters and draws no frames — and at the marker the
-#     freshly built mobjects ADOPT the snapshot in place, so the user's own
-#     variables keep pointing at valid objects.
+#   · SKIP (`--from act2`): every play!/wait! BEFORE the marker draws
+#     nothing — a play! lands its animation on its final pose, the updaters
+#     get every frame's dt (ManimGL's order: interpolate to the end, tick,
+#     finish) — and at the marker the freshly built mobjects ADOPT the
+#     snapshot in place, so the user's own variables keep pointing at valid
+#     objects.
 #
 # WHERE THIS BEATS manimgl: invalidation. The snapshot's key includes a hash
 # of the file text BEFORE the checkpoint's line. Edit the prefix and the
@@ -215,10 +216,22 @@ end
 
 Render only the part of the scene AFTER checkpoint `label`.
 
-If the snapshot is valid the prefix is skipped (no updaters, no frames, no
-encoding); if it is not, this runs the scene in full — which also re-takes the
-snapshot, so the next call is fast. Either way the output is correct: the
-snapshot is an optimisation, never a source of truth.
+If the snapshot is valid the prefix is skipped: nothing is drawn or encoded,
+each `play!` jumps its animation to the end, gives the updaters every skipped
+frame's `dt` and then finishes the animation (ManimGL 1.7's order, #2481), and
+each `wait!` runs its frames without drawing; so a clock kept in a closure or
+a mobject only a layer holds keeps time, and an animated mobject with an
+updater ends where the full render leaves it. Since the updaters still run
+frame by frame, all the skip saves over a simulated prefix (`--from` a frame
+number, [`render_segment`](@ref), which draws nothing before its range either)
+is each animation's per-frame interpolation: 200 dots with a `dt` updater each
+and a 40 s prefix at 30 fps take 0.25 s skipped against 0.26 s simulated (and
+11 s drawn in full, on lavapipe). If the snapshot is not valid, this runs the
+scene in full — which also re-takes the snapshot, so the next call is fast.
+Either way the output is correct: the snapshot is an optimisation, never a
+source of truth. An updater whose state follows an animation's MIDDLE frames
+(the trail of a moving dot) is the case where replaying from zero is the
+reliable route: the snapshot holds the roots, not the updaters' own state.
 """
 function render_from(construct::Function, output::String, label::AbstractString;
                      scene_path::String = "", scene_name::String = "construct",

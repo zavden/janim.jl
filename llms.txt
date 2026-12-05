@@ -530,8 +530,12 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   (-π, π] in both engines — a running total is a ValueTracker's job.
   wait_until!(scene, cond; max_time=60) holds the scene until cond() (also
   wait!(scene, t; stop_condition)); the frame is emitted, THEN asked, and
-  under `--from` it is simulated rather than skipped, so the numbering
-  after the checkpoint stays the full render's.
+  under `--from` it stops where the full render stops, so the numbering
+  after the checkpoint stays the full render's. A prefix skipped by `--from`
+  (a valid snapshot) draws nothing but still ticks the updaters frame by
+  frame: a play! jumps to its end, ticks, then finishes (GL 1.7's order), a
+  wait! runs its frames; so over a simulated prefix (`--from` a frame
+  number) the skip saves only the per-frame interpolation.
 - THE FRAME'S UPDATERS RUN ONLY IF IT IS ON THE STAGE: `_update_all!` walks
   `scene.mobjects`, so `add_updater!(scene.frame, …)` does nothing until
   `add!(scene, scene.frame)` — in ManimGL that line is cosmetic, here it is

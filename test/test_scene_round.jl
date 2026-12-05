@@ -18,6 +18,10 @@
 #   drawn in the first layer that draws what it decorates, the top plain layer
 #   for a point, with a warning when there is none; a later turn of a
 #   Succession shows its own at its turn.
+# - A play skipped before the label of `--from` jumps to its end, ticks the
+#   updaters frame by frame without drawing, then finishes (ManimGL 1.7's
+#   order); a skipped wait runs its frames. The skipped run then matches the
+#   full one after the label.
 #
 # The scenes here draw nothing: `capture_t` far ahead keeps every frame off
 # the GPU, so `play!` runs its real loop (adding, beginning, interpolating,
@@ -514,6 +518,73 @@ end
         end
     end
 
+end
+
+@testset "A skipped prefix" begin
+    # what render_from does with a valid snapshot, here without one: the
+    # prefix is skipped until the label, and checkpoint! carries on live
+    function _run_both(construct)
+        full = _with_scene() do scene
+            seen = construct(scene)
+            (scene.frames, seen)
+        end
+        skipped = _with_scene() do scene
+            scene.skipping = true
+            scene.skip_until = "after"
+            seen = construct(scene)
+            (scene.frames, seen)
+        end
+        return full, skipped
+    end
+
+    @testset "still ticks the updaters" begin
+        # a clock kept in a closure and a square only a layer holds, both
+        # driven by dt, across the label: the skipped prefix ran no updater,
+        # so after the label both lagged 1.2 s behind the full render
+        clocks = function (scene)
+            clock = Ref(0.0)
+            seen = Tuple{Float64,Float64}[]
+            square = shift!(Square(; side_length = 0.2), 3LEFT)
+            add_updater!(square, (m, dt) -> shift!(m, RIGHT * dt))
+            ticker = set_fill!(Square(); opacity = 0)
+            add_updater!(ticker, (m, dt) -> (clock[] += dt; nothing))
+            add!(scene, ticker)
+            use_composition!(scene, Composition(Layer(square)))
+            play!(scene, FadeIn(Circle()); run_time = 0.5)
+            wait!(scene, 0.7)
+            checkpoint!(scene, "after")
+            scene.frame_hook = s -> push!(seen, (clock[], Float64(get_center(square)[1])))
+            wait!(scene, 0.3)
+            return seen
+        end
+        (full_frames, full), (skipped_frames, skipped) = _run_both(clocks)
+        @test skipped_frames == full_frames
+        @test length(full) == length(skipped) == 3
+        @test skipped == full
+    end
+
+    @testset "a skipped play ends where the full render does" begin
+        # a square only a layer holds, animated to UP for 1 s while a dt
+        # updater shifts it right: the full render ends the play with finish!,
+        # which puts it at x = 0 over what the updater did meanwhile. Finished
+        # first and ticked after, it ended 1 s of updater further (1.6, 1.7);
+        # never ticked, 1.2 s short (0.1, 0.2)
+        spinner = function (scene)
+            seen = Float64[]
+            square = Square(; side_length = 0.3)
+            add_updater!(square, (m, dt) -> shift!(m, RIGHT * dt))
+            use_composition!(scene, Composition(Layer(square)))
+            play!(scene, animate(square, (move_to!, UP)); run_time = 1.0)
+            wait!(scene, 0.5)
+            checkpoint!(scene, "after")
+            scene.frame_hook = s -> push!(seen, Float64(get_center(square)[1]))
+            wait!(scene, 0.2)
+            return seen
+        end
+        (_, full), (_, skipped) = _run_both(spinner)
+        @test isapprox(full, [0.6, 0.7]; atol = 1e-6)
+        @test skipped == full
+    end
 end
 
 end
