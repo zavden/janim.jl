@@ -126,7 +126,10 @@ crop(content; minus = hole)                       # cut it out
 ```
 
 `matte` is the After Effects idea: the layer above stops being drawn and acts
-as the track matte for this one.
+as the track matte for this one. Its whole picture is the coverage — content
+or precomp, camera, effects, window and mask, everything but its opacity and
+its blend — so a blurred matte cuts a soft edge and a precomp with effects can
+be the cutter.
 
 ## Blur and glow
 

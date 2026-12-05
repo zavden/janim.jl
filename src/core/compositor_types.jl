@@ -194,7 +194,9 @@ Modes: :normal, :add, :multiply, :screen, :overlay. With no mobjects it is an
 it carries nothing but `effects`: a `mask`, an `opacity`, a `blend`, a
 `matte`, a `camera` or a `window` on it is an `ArgumentError`.
 `matte=:luma|:alpha|:luma_inv|:alpha_inv` consumes the NEXT layer in the list
-as a track matte (AE style: the one above, which stops being drawn).
+as a track matte (AE style: the one above, which stops being drawn): its
+whole picture — content or precomp, camera, effects, window and mask, not its
+opacity or blend — is the coverage.
 
 `camera` is a [`CameraFrame`](@ref) of the layer's own — the content renders
 through IT instead of the scene camera, which is what a picture-in-picture, a

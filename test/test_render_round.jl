@@ -176,6 +176,48 @@ function _rr_gradient_square()
     return square
 end
 
+# ── 4 · a track matte is the next layer's whole picture (Janim.py 5a506cc) ─
+#
+# Layer(content; matte = …) consumed the next layer by drawing its raw
+# content only: the matte layer's effects and mask were skipped (a blurred
+# matte cut with a hard edge) and a precomp as matte threw at the first frame.
+# The references are built with what already worked: a blurred matte equals a
+# Mask with the same feather (both blur the cutter's coverage with the same
+# pass).
+
+const _RR_MCAM = Camera(width = 256, height = 144)
+
+function _rr_band()
+    r = Rectangle(width = 10, height = 6)
+    set_fill!(r; color = "#FFD25E", opacity = 1)
+    set_stroke!(r; width = 0)
+    return r
+end
+
+function _rr_disc()
+    c = Circle(radius = 1.5)
+    set_fill!(c; color = "#FFFFFF", opacity = 1)
+    set_stroke!(c; width = 0)
+    return c
+end
+
+"Every layer list rendered on one compositor, as Int arrays (3×W×H, top row first)."
+function _rr_compose(layer_lists...; cam = _RR_MCAM, flip_y = false)
+    rv = Janim.setup_render_vm(cam.width, cam.height)
+    cg = Janim.setup_compositor(cam.width, cam.height)
+    try
+        return [Int.(render_composition(Composition(layers...; background = (0, 0, 0, 1)), cam; rv, cg, flip_y))
+                for layers in layer_lists]
+    finally
+        Janim.close_compositor!(cg)
+        Janim.close_render_vm!(rv)
+    end
+end
+
+"Pixels of the middle row, red channel, strictly between dark and bright: the soft edge."
+_rr_soft(image) = count(v -> 8 < v < 247, image[1, :, size(image, 3) ÷ 2 + 1])
+_rr_maxdiff(a, b) = maximum(abs.(a .- b))
+
 @testset "Render round" begin
 
 @testset "dash tips: a collapsed head leaves the normal finite (98b7101)" begin
@@ -400,6 +442,50 @@ end
         @test _rr_differ(both, _rr_frame(copy(a), copy(b))) > 0  # B's outline no longer over A
         set_stroke!(group; behind = false)
         @test _rr_differ(_rr_frame(group), _rr_frame(copy(a), copy(b))) == 0
+    end
+end
+
+@testset "track matte: the next layer's whole picture (5a506cc)" begin
+    reference, inverted_ref = _rr_compose(
+        [Layer(_rr_band(); mask = Mask(_rr_disc(); feather = 0.3))],
+        [Layer(_rr_band(); mask = Mask(_rr_disc(); feather = 0.3, invert = true, luma = true))])
+    @testset "a plain matte cuts with a hard edge (control)" begin
+        plain, = _rr_compose([Layer(_rr_band(); matte = :alpha), Layer(_rr_disc())])
+        @test plain[1, 129, 73] == 255 && plain[1, 6, 73] == 0
+        @test _rr_soft(plain) <= 4
+    end
+    @testset "the matte layer's effects are applied" begin
+        blurred, = _rr_compose([Layer(_rr_band(); matte = :alpha), Layer(_rr_disc(); effects = [Blur(0.3)])])
+        @test _rr_soft(reference) > 20
+        @test _rr_soft(blurred) > 20
+        @test _rr_maxdiff(blurred, reference) <= 1
+    end
+    @testset "a precomp matte" begin
+        precomp, = _rr_compose([Layer(_rr_band(); matte = :alpha),
+                                Layer(Composition(Layer(_rr_disc(); effects = [Blur(0.3)])))])
+        @test _rr_maxdiff(precomp, reference) <= 1
+    end
+    @testset "a precomp content with a precomp matte" begin
+        # the content's precomp lives in the accumulators the matte's precomp uses next
+        both, = _rr_compose([Layer(Composition(Layer(_rr_band())); matte = :alpha),
+                             Layer(Composition(Layer(_rr_disc(); effects = [Blur(0.3)])))])
+        @test _rr_maxdiff(both, reference) <= 1
+    end
+    @testset "an inverted luma matte with effects" begin
+        inverted, = _rr_compose([Layer(_rr_band(); matte = :luma_inv), Layer(_rr_disc(); effects = [Blur(0.3)])])
+        @test _rr_maxdiff(inverted, inverted_ref) <= 1
+    end
+    @testset "the matte layer's own mask is applied" begin
+        right_half = Rectangle(width = 6, height = 6)
+        set_fill!(right_half; color = "#FFFFFF", opacity = 1)
+        set_stroke!(right_half; width = 0)
+        move_to!(right_half, Point3f(3, 0, 0))
+        image, whole = _rr_compose(
+            [Layer(_rr_band(); matte = :alpha), Layer(_rr_disc(); mask = Mask(right_half))],
+            [Layer(_rr_band(); mask = Mask(_rr_disc()))])
+        @test whole[1, 129 - 15, 73] == 255
+        @test image[1, 129 - 15, 73] == 0          # the matte's mask cut the disc's left half
+        @test _rr_maxdiff(image[:, 131:end, :], whole[:, 131:end, :]) <= 1
     end
 end
 

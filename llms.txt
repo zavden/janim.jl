@@ -590,7 +590,9 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   EVERY dial's zero is an exact no-op (the pass is skipped), rate counts
   FRAMES, geometric sizes are in scene units, CRT's `roll` animated from an
   updater is a television losing sync, and Wave's `phase` animated is a
-  travelling wave.
+  travelling wave. Layer(content; matte = :alpha|:luma|:alpha_inv|:luma_inv)
+  consumes the NEXT layer as coverage: its whole picture (content or precomp,
+  camera, effects, window, mask), not its opacity or blend.
 - A camera per layer: Layer(world; camera = zoom, window = display) —
   zoom = CameraFrame() aimed with move_to!/set_frame_height!/reorient!,
   display a mobject whose projected bbox places the picture (central crop to

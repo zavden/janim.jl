@@ -902,19 +902,18 @@ function _compose_into!(cg::GPUCompositor, rv::GPURenderVM, cam::Camera, cam_u, 
         cur = _render_layer!(cg, rv, cam, cam_u, layer; flip_y, depth)
 
         if layer.matte !== nothing            # track matte: layer i+1 (AE)
-            matte = comp.layers[i+1]
-            # the matte's content draws with ITS camera when it has one
-            mcam_u = matte.camera === nothing ? cam_u :
-                     camera_uniforms(_resolved_camera(matte, cam); flip_y = !flip_y)
-            # slot 3 is about to be redrawn: a layer still sitting in it moves
-            cur == 3 && (cur = _quad!(cg, rv, :copy, _scratch(cg, 3); a = 3))
-            cur = _with_live(cg, cur) do
-                mcur = _content_layer!(cg, rv, matte.content, mcam_u)
-                _with_live(cg, mcur) do
-                    _quad!(cg, rv, :mask, _scratch(cg, cur); a = cur, b = mcur, params = QuadParams(
-                        i0 = (Int32(layer.matte in (:luma, :luma_inv)),
-                              Int32(layer.matte in (:alpha_inv, :luma_inv)), Int32(0))))
-                end
+            # The matte is the next layer's WHOLE picture — content or
+            # precomp, its camera, effects, window and mask (not its opacity
+            # or blend), as After Effects uses a track matte. Making it may
+            # use any slot but this level's accumulators (a precomp matte
+            # composes in the next level's, where a precomp content may still
+            # sit), so the layer waits for it in the free accumulator.
+            waiting = _quad!(cg, rv, :copy, accum[3-a]; a = cur)
+            mcur = _render_layer!(cg, rv, cam, cam_u, comp.layers[i+1]; flip_y, depth)
+            cur = _with_live(cg, mcur) do
+                _quad!(cg, rv, :mask, _scratch(cg, mcur); a = waiting, b = mcur, params = QuadParams(
+                    i0 = (Int32(layer.matte in (:luma, :luma_inv)),
+                          Int32(layer.matte in (:alpha_inv, :luma_inv)), Int32(0))))
             end
             i += 1                            # the matte is consumed (not drawn)
         end
