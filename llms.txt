@@ -550,6 +550,10 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   is already a child stays where it is, as in GL — bring_to_back! moves it.
   space_out_submobjects!(g, 1.5) pushes children apart without growing them.
   Every constructor takes z_index =, as manimgl's Mobject.__init__ does.
+  Inside a mobject a later child lies over ALL of an earlier one, fill and
+  stroke, as ManimCE and ManimGL's WebGPU renderer draw it (1.7.2 on OpenGL
+  drew all the fills first): a dark thick-stroked copy put first in a VGroup
+  is a halo behind its text.
 - Corners: set_joint_type!(m, :miter|:bevel|:auto|:no_joint), get_joint_type.
   manimlib's four codes and its default (:auto), so leaving it alone keeps a
   render byte-identical. There is NO :round — the join is a geometry shader

@@ -107,10 +107,12 @@ walked (records brought up to date, blocks staged) and encoded afterwards,
 once the arena is known to fit: the pipeline's key, the block's slot, the
 record whose buffers (or span) it draws, the counts, the texture's bind
 group (an image, a gradient's ramp), and `first`, the draw's first instance
-in the vertex arena in curves — a run's base for its stroke; a
-`:stencil` / `:cover` command (and their `_grad` twins) is ONE member's
-fill, the count and the paint of that member's curves alone, two draws in
-the frame's one pass, and `first` is its span's base plus its offset.
+in the vertex arena in curves. A `:stencil` / `:cover` command (and their
+`_grad` twins) is ONE member's fill, the count and the paint of that
+member's curves alone, two draws in the frame's one pass, and `first` is its
+span's base plus its offset; a `:stroke` is the strokes of a stretch of
+consecutive members of the run (`_run_commands!`), and `first` is the
+stretch's first curve.
 """
 struct DrawCmd
     kind::Symbol

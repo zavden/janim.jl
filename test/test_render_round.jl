@@ -65,6 +65,81 @@ function _rr_thick_dash(shape, index)
     return piece
 end
 
+
+# ── 2 · a group draws member by member (Janim.py 3417653) ─────────────────
+#
+# A run of consecutive VMobjects of one root with the same batch key drew all
+# of its fills, then one instanced stroke over every member: the stroke of an
+# earlier member landed on the fill of a later one (`VGroup(halo, text)` came
+# out as dark text). A run now draws each member's fill, then its stroke; the
+# strokes of consecutive members stay one draw, cut only where a member with a
+# fill follows a member with a stroke. Every image is compared with the same
+# members drawn as separate roots, the order nobody disputes.
+
+"A run record by hand: (curves, fill, stroke) per member, one after another, at base 30."
+function _rr_record(members)
+    offsets, counts, n = Int[], Int[], 0
+    for (curves, _, _) in members
+        push!(offsets, n)
+        push!(counts, 3curves)
+        n += 3curves
+    end
+    return (base = 30, n = n, offsets = offsets, counts = counts,
+            fills = [f for (_, f, _) in members], strokes = [s for (_, _, s) in members])
+end
+
+"The run's draws as (kind, first curve, curves)."
+function _rr_draws(members; depth = false)
+    cmds = Janim._run_commands!(Janim.DrawCmd[], _rr_record(members), 0, depth, 6, true,
+                                :stencil, :cover, Janim.WGPUBindGroup(C_NULL))
+    return [(c.z_pass ? Symbol(c.kind, :_z) : c.kind, c.first, c.instances) for c in cmds]
+end
+
+"What a run drew before: every fill, then one stroke over the whole run."
+function _rr_old_draws(members)
+    rec = _rr_record(members)
+    out = Tuple{Symbol,Int,Int}[]
+    for (offset, count, fill) in zip(rec.offsets, rec.counts, rec.fills)
+        fill && count > 0 || continue
+        f = (rec.base + offset) ÷ 3
+        push!(out, (:stencil, f, count ÷ 3), (:cover, f, count ÷ 3))
+    end
+    any(rec.strokes) && push!(out, (:stroke, rec.base ÷ 3, rec.n ÷ 3))
+    return out
+end
+
+const _RR_SIZE = (640, 360)
+_rr_cam() = Camera(width = _RR_SIZE[1], height = _RR_SIZE[2])
+_rr_frame(mobs...) = render_mobjects(collect(Mobject, mobs), _rr_cam())
+
+"The pixel (RGB) at scene point (x, y) of a 640×360 frame (8 units high)."
+function _rr_pixel(image, x, y)
+    scale = _RR_SIZE[2] / 8
+    return Tuple(image[:, floor(Int, (x + _RR_SIZE[1] / scale / 2) * scale) + 1, floor(Int, (4 - y) * scale) + 1])
+end
+
+_rr_differ(image, reference) = count(i -> any(image[:, i] .!= reference[:, i]), CartesianIndices(size(image)[2:3]))
+
+"A: blue with a thick white stroke; B: red, no stroke, over A's right side and its stroke."
+function _rr_overlapping()
+    a = Square(side_length = 3)
+    set_fill!(a; color = BLUE, opacity = 1)
+    set_stroke!(a; color = WHITE, width = 40)
+    shift!(a, LEFT)
+    b = Square(side_length = 3)
+    set_fill!(b; color = RED, opacity = 1)
+    set_stroke!(b; width = 0)
+    shift!(b, RIGHT)
+    return a, b
+end
+
+function _rr_text(s; fill = WHITE)
+    t = TextMobject(s; size = 1.5)
+    set_fill!(t; color = fill, opacity = 1)
+    set_stroke!(t; width = 0)
+    return t
+end
+
 @testset "Render round" begin
 
 @testset "dash tips: a collapsed head leaves the normal finite (98b7101)" begin
@@ -125,6 +200,82 @@ end
             @test any(!iszero, reinterpret(UInt8, reference))
             @test render_mobjects([dash], cam) == reference
         end
+    end
+end
+
+@testset "draw order: a group draws member by member (3417653)" begin
+    @testset "text, planes and shapes followed by lines keep their draws" begin
+        glyphs = [(5, true, false), (7, true, false), (3, true, false)]
+        lines = fill((1, false, true), 40)
+        shapes_then_lines = [(4, true, true), (1, false, true), (1, false, true)]
+        for members in (glyphs, lines, shapes_then_lines, vcat(glyphs, lines))
+            @test _rr_draws(members) == _rr_old_draws(members)
+        end
+        @test [k for (k, _, _) in _rr_draws(lines)] == [:stroke]
+    end
+
+    @testset "a fill after a stroke cuts the stroke draw" begin
+        members = [(4, true, true), (4, true, true), (2, false, true), (2, false, true), (4, true, false)]
+        @test _rr_draws(members) == [
+            (:stencil, 10, 4), (:cover, 10, 4), (:stroke, 10, 4),
+            (:stencil, 14, 4), (:cover, 14, 4), (:stroke, 14, 8),
+            (:stencil, 22, 4), (:cover, 22, 4),
+        ]
+        # a run that opens with a stroked member without curves (a point): no empty draw
+        @test _rr_draws([(0, false, true), (4, true, false)]) == [(:stencil, 10, 4), (:cover, 10, 4)]
+    end
+
+    @testset "a depth-tested member keeps fill, prepass, stroke" begin
+        @test _rr_draws([(4, true, true)]; depth = true) ==
+              [(:stencil, 10, 4), (:cover, 10, 4), (:stroke_z, 10, 4), (:stroke, 10, 4)]
+    end
+
+    @testset "a later fill lies over an earlier stroke (GPU)" begin
+        a, b = _rr_overlapping()
+        image = _rr_frame(VGroup(a, b))
+        # A's right edge runs through B: B's red lies over A's white stroke
+        @test _rr_pixel(image, 0.5, 0.0) == _rr_pixel(_rr_frame(copy(b)), 0.5, 0.0)
+        @test _rr_differ(image, _rr_frame(copy(a), copy(b))) == 0
+    end
+
+    @testset "a grouped halo leaves its text white (GPU)" begin
+        text = _rr_text("halo")
+        halo = copy(text)
+        set_fill!(halo; color = BLACK, opacity = 1)
+        set_stroke!(halo; color = BLACK, width = 12)
+        image = _rr_frame(VGroup(halo, text))
+        alone = _rr_frame(copy(text))
+        inside = [all(==(0xff), alone[:, i]) for i in CartesianIndices(size(alone)[2:3])]
+        @test count(inside) > 1000
+        @test count(i -> inside[i] && all(==(0xff), image[:, i]), CartesianIndices(inside)) == count(inside)
+        @test _rr_differ(image, _rr_frame(copy(halo), copy(text))) == 0
+    end
+
+    @testset "the old workaround draws what the plain group draws (GPU)" begin
+        a, b = _rr_overlapping()
+        plain = _rr_frame(VGroup(a, b))
+        shaded = copy(a)
+        set_shading!(shaded; reflectiveness = 0, gloss = 0, shadow = 1e-6)   # a run of its own
+        @test _rr_differ(_rr_frame(VGroup(shaded, copy(b))), plain) == 0
+    end
+
+    @testset "mutations between frames on one render VM (GPU)" begin
+        a, b = _rr_overlapping()
+        set_stroke!(a; width = 0)
+        group = VGroup(a, b)
+        @test _rr_differ(_rr_frame(group), _rr_frame(copy(a), copy(b))) == 0
+        set_stroke!(a; color = WHITE, width = 40)              # a stroke from 0 to 40
+        reference = _rr_frame(copy(a), copy(b))
+        for _ in 1:3
+            @test _rr_differ(_rr_frame(group), reference) == 0
+        end
+        remove!(group, a, b); add!(group, b, a)                # the children swap
+        @test _rr_differ(_rr_frame(group), _rr_frame(copy(b), copy(a))) == 0
+        remove!(group, a, b); add!(group, a, b)
+        set_fill!(b; opacity = 0)                              # the later fill fades to nothing
+        @test _rr_differ(_rr_frame(group), _rr_frame(copy(a), copy(b))) == 0
+        set_fill!(b; opacity = 1)
+        @test _rr_differ(_rr_frame(group), _rr_frame(copy(a), copy(b))) == 0
     end
 end
 

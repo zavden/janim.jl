@@ -203,13 +203,84 @@ _push_cmd!(rv::GPURenderVM, kind, depth, z_pass, block, rec, vertices, instances
     push!(rv.cmds, DrawCmd(kind, depth, z_pass, block, rec, vertices, instances, tex))
 
 """
-One run: the FILL of each member that has one as its count and its cover
-(two draws per VMobject over the record's span — its subpaths counted
-together, its siblings painted in order each with its alpha), and the run's
-STROKE as one instanced draw (two with a depth test) after all of them, as
-ManimGL draws a family's fills before its strokes. The data lives in the
-run's record and is only expanded and uploaded for the members whose rows
-changed.
+    _run_commands!(cmds, rec, block, depth, vertices, draw_fill, count_kind, cover_kind, tex)
+
+The draws of one run, in the order of its members: each member's fill (its
+count and its cover, two draws over that member's curves), then its stroke,
+so a later member lies over everything of an earlier one, as a family is
+drawn in ManimCE and in ManimGL's WebGPU renderer.
+
+The strokes stay batched: the members sit one after another in the run's
+span, so the strokes of consecutive members are ONE instanced draw over
+their curves, painted in member order. That draw is cut only where a member
+with a fill follows a member with a stroke: the strokes pending so far go
+out first, then that fill. A run where no stroke comes before a fill — text
+(fills alone), a plane or a graph (strokes alone), a filled shape followed
+by lines — keeps the one stroke draw after all its fills that it always
+had.
+
+`draw_fill` false leaves the fills out (a gradient run faded to nothing).
+`depth`: the depth-tested member, alone in its run, keeps fill, z prepass,
+stroke. `rec` is the run's record (or anything with its `base`, `n`,
+`offsets`, `counts`, `fills` and `strokes`); `first` of every command is its
+first curve in the vertex arena.
+"""
+function _run_commands!(cmds::Vector{DrawCmd}, rec, block::Int, depth::Bool, vertices::Int,
+                        draw_fill::Bool, count_kind::Symbol, cover_kind::Symbol, tex::WGPUBindGroup)
+    strokes = any(rec.strokes)
+    fills = draw_fill && any(rec.fills)
+    if !(fills && strokes)
+        # nothing to interleave: the fills, then one stroke draw
+        fills && _fill_cmds!(cmds, rec, eachindex(rec.fills), block, depth, count_kind, cover_kind, tex)
+        strokes && _stroke_cmd!(cmds, rec, block, depth, vertices, 0, rec.n)
+        return cmds
+    end
+    start = 0
+    pending = false            # a stroke of the open stretch [start, …) is still to be drawn
+    for i in eachindex(rec.fills)
+        if rec.fills[i] && rec.counts[i] > 0
+            if pending
+                _stroke_cmd!(cmds, rec, block, depth, vertices, start, rec.offsets[i])
+                start = rec.offsets[i]
+                pending = false
+            end
+            _fill_cmds!(cmds, rec, i:i, block, depth, count_kind, cover_kind, tex)
+        end
+        rec.strokes[i] && (pending = true)
+    end
+    pending && _stroke_cmd!(cmds, rec, block, depth, vertices, start, rec.n)
+    return cmds
+end
+
+"The count and the cover of each member in `members` that has a fill."
+function _fill_cmds!(cmds::Vector{DrawCmd}, rec, members, block::Int, depth::Bool,
+                     count_kind::Symbol, cover_kind::Symbol, tex::WGPUBindGroup)
+    for i in members
+        rec.fills[i] || continue
+        n = rec.counts[i] ÷ 3
+        n > 0 || continue
+        f = (rec.base + rec.offsets[i]) ÷ 3
+        push!(cmds, DrawCmd(count_kind, false, false, block, rec, 6, n, WGPUBindGroup(C_NULL), f))
+        push!(cmds, DrawCmd(cover_kind, depth, false, block, rec, 6, n, tex, f))
+    end
+    return cmds
+end
+
+"The instanced stroke over the curves of the run's span from `start` to `stop` (expanded vertices); two draws under a depth test."
+function _stroke_cmd!(cmds::Vector{DrawCmd}, rec, block::Int, depth::Bool, vertices::Int, start::Int, stop::Int)
+    n = (stop - start) ÷ 3
+    n > 0 || return cmds
+    f = (rec.base + start) ÷ 3
+    depth && push!(cmds, DrawCmd(:stroke, true, true, block, rec, vertices, n, WGPUBindGroup(C_NULL), f))
+    push!(cmds, DrawCmd(:stroke, depth, false, block, rec, vertices, n, WGPUBindGroup(C_NULL), f))
+    return cmds
+end
+
+"""
+One run: its record brought up to date (the data lives in the run's span
+and is only expanded and uploaded for the members whose rows changed), its
+mobject block staged, and its draws listed by `_run_commands!` — member by
+member, each fill before its stroke.
 """
 function _draw_run!(rv::GPURenderVM, run, cam_u; grad::Union{Nothing,FillGradient} = nothing)
     first = run[1]
@@ -232,30 +303,15 @@ function _draw_run!(rv::GPURenderVM, run, cam_u; grad::Union{Nothing,FillGradien
         grad_kind = grad === nothing ? 0f0 : (grad.kind === :radial ? 1f0 : 0f0),
         spread_mode = grad === nothing ? 0f0 : Float32(grad.spread),
         grad_opacity = grad === nothing ? 1f0 : fill_gradient_opacity(first)))
-    if draw_fill
-        tex = grad === nothing ? WGPUBindGroup(C_NULL) : _ensure_ramp!(rv, grad.ramp)
-        count_kind = grad === nothing ? :stencil : :stencil_grad
-        cover_kind = grad === nothing ? :cover : :cover_grad
-        for i in eachindex(run)
-            rec.fills[i] || continue
-            n = rec.counts[i] ÷ 3
-            n > 0 || continue
-            f = (rec.base + rec.offsets[i]) ÷ 3
-            push!(rv.cmds, DrawCmd(count_kind, false, false, block, rec, 6, n, WGPUBindGroup(C_NULL), f))
-            push!(rv.cmds, DrawCmd(cover_kind, first.depth_test, false, block, rec, 6, n, tex, f))
-        end
+    vertices = 0
+    if any(rec.strokes)
+        S = _step_budget(rec, fixed ? 1f0 : cam_u.frame_scale)
+        vertices = 6 * (S - 1)
     end
-    any(rec.strokes) || return rv
-    frame_unit = fixed ? 1f0 : cam_u.frame_scale
-    S = _step_budget(rec, frame_unit)
-    vertices = 6 * (S - 1)
-    instances = rec.n ÷ 3
-    if first.depth_test
-        _push_cmd!(rv, :stroke, true, true, block, rec, vertices, instances)
-        _push_cmd!(rv, :stroke, true, false, block, rec, vertices, instances)
-    else
-        _push_cmd!(rv, :stroke, false, false, block, rec, vertices, instances)
-    end
+    tex = draw_fill && grad !== nothing ? _ensure_ramp!(rv, grad.ramp) : WGPUBindGroup(C_NULL)
+    _run_commands!(rv.cmds, rec, block, first.depth_test, vertices, draw_fill,
+                   grad === nothing ? :stencil : :stencil_grad,
+                   grad === nothing ? :cover : :cover_grad, tex)
     return rv
 end
 
@@ -454,8 +510,7 @@ function _record_draw!(pass, rv::GPURenderVM, cmd::DrawCmd, st::_PassState)
             _bind_arena!(pass, rv)
             st.arena_bound = true
         end
-        inst0 = cmd.kind === :stroke ? rec.base ÷ 3 : cmd.first
-        wgpuRenderPassEncoderDraw(pass, UInt32(cmd.vertices), UInt32(cmd.instances), UInt32(0), UInt32(inst0))
+        wgpuRenderPassEncoderDraw(pass, UInt32(cmd.vertices), UInt32(cmd.instances), UInt32(0), UInt32(cmd.first))
     elseif cmd.kind === :dots
         rec = cmd.rec::GPUMeshRecord
         _vb!(pass, 0, rec, 1); _vb!(pass, 1, rec, 2); _vb!(pass, 2, rec, 3)

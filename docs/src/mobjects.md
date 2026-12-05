@@ -213,6 +213,17 @@ orders:
   one flattened list (b, c, a: the child rises over every other root);
   GL 1.7 reads no child's z (a, b, c).
 
+**Inside a mobject, a later child lies over all of an earlier one**, its fill
+and its stroke: the family is drawn member by member, each fill before its
+own stroke, as ManimCE and ManimGL's WebGPU renderer draw it. A dark,
+thick-stroked copy put first in a [`VGroup`](@ref) is a halo behind its text,
+and a card laid over another hides the outline of the one below. (ManimGL
+1.7.2 on OpenGL drew all the fills of a batch, then all its strokes — a side
+effect of its batched winding canvas — so its halo darkened the text.) The
+strokes of consecutive members still go out as one instanced draw, cut only
+where a member with a fill follows a member with a stroke, so text, planes and
+graphs cost what they always did.
+
 **`bring_to_back!` also moves the UPDATE order.** A [`TracedPath`](@ref) sent
 to the back reads last frame's position and lags exactly one frame behind. When
 a mobject's updater reads state another updater writes, use
