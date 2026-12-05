@@ -93,12 +93,13 @@ mutable struct GPUDrawCache
 end
 GPUDrawCache() = GPUDrawCache(0, IdDict{VMobject,GPUVMirror}(), IdDict{Mobject,GPUMeshRecord}())
 
-"A texture the cache holds: the GPU objects, its bind group (group 2), and the pinned pixels."
+"A texture the cache holds: the GPU objects, its bind group (group 2), the pinned pixels and the checksum of the bytes uploaded."
 struct GPUTextureEntry
     texture::WGPUTexture
     view::WGPUTextureView
     bind_group::WGPUBindGroup
     pixels::Array{UInt8,3}
+    checksum::UInt32
 end
 
 """
@@ -128,12 +129,13 @@ end
 DrawCmd(kind, depth, z_pass, block, rec, vertices, instances, tex) =
     DrawCmd(kind, depth, z_pass, block, rec, vertices, instances, tex, 0)
 
-"A gradient's ramp on the GPU: the texture, its view, its bind group (group 2), the pinned ramp."
+"A gradient's ramp on the GPU: the texture, its view, its bind group (group 2), the pinned ramp and the checksum of the texels uploaded."
 struct GPURampEntry
     texture::WGPUTexture
     view::WGPUTextureView
     bind_group::WGPUBindGroup
     ramp::Vector{Float32}
+    checksum::UInt32
 end
 
 """
@@ -649,17 +651,40 @@ const _TEXTURE_LABEL = "Janim texture"
 const _TEXTURE_BG_LABEL = "Janim texture bind group"
 
 """
+    _content_checksum(a) → UInt32
+
+The CRC-32C of an array's bytes: what tells an array written in place from
+the one uploaded. Base's own (`Base.unsafe_crc32c`, the hardware CRC-32C
+package loading checksums with): about 0.2 ms for a 1920×1080 RGBA image on
+the development machine.
+"""
+_content_checksum(a::Array) =
+    GC.@preserve a Base.unsafe_crc32c(Ptr{UInt8}(pointer(a)), UInt(sizeof(a)), UInt32(0))
+
+"""
 Upload (or fetch) the texture for this pixel array and its bind group
 (group 2: the view and the shared sampler). Keyed by the array's identity
 with the array pinned — textures.jl's convention — and emptied whole at 64
 entries. The rows go up as they are (4×w×h, row 1 on top): that is
 `wgpuQueueWriteTexture`'s layout with v = 0 at the top, so a uv reads the
 texel ManimGL's would.
+
+Every lookup compares the checksum of the bytes with the one uploaded: an
+array written in place, or handed again to `set_pixels!`, is written into
+its texture (the SAME texture, so the bind group stays valid) before the
+frame that draws it. A Julia array of more than one dimension cannot be
+resized, so the texture always fits.
 """
 function _ensure_texture!(rv::GPURenderVM, pixels::Array{UInt8,3})
     key = objectid(pixels)
+    checksum = _content_checksum(pixels)
     entry = get(rv.tex_cache, key, nothing)
-    entry !== nothing && return entry.bind_group
+    if entry !== nothing
+        entry.checksum == checksum && return entry.bind_group
+        _write_texture!(rv.gpu, entry.texture, pixels, 4size(pixels, 2), size(pixels, 2), size(pixels, 3))
+        rv.tex_cache[key] = GPUTextureEntry(entry.texture, entry.view, entry.bind_group, pixels, checksum)
+        return entry.bind_group
+    end
     if length(rv.tex_cache) >= 64                     # session bound (textures.jl)
         for e in values(rv.tex_cache)
             push!(rv.pending, e)                      # released after the submit
@@ -671,19 +696,25 @@ function _ensure_texture!(rv::GPURenderVM, pixels::Array{UInt8,3})
     tex = _create_texture(gpu, w, h, WGPUTextureFormat_RGBA8Unorm,
                           WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst, _TEXTURE_LABEL)
     _GPU_OBJECTS[] += 1
-    dst = Ref(WGPUTexelCopyTextureInfo(tex, 0, WGPUOrigin3D(0, 0, 0), WGPUTextureAspect_All))
-    layout = Ref(WGPUTexelCopyBufferLayout(0, UInt32(4w), UInt32(h)))
-    ext = Ref(WGPUExtent3D(UInt32(w), UInt32(h), 1))
-    GC.@preserve pixels dst layout ext wgpuQueueWriteTexture(gpu.queue, dst, pointer(pixels),
-                                                            Csize_t(sizeof(pixels)), layout, ext)
-    _GPU_UPLOAD_BYTES[] += sizeof(pixels)
-    _GPU_UPLOAD_CALLS[] += 1
+    _write_texture!(gpu, tex, pixels, 4w, w, h)
     view = wgpuTextureCreateView(tex, C_NULL)
     entries = [WGPUBindGroupEntry(C_NULL, 0, WGPUBuffer(C_NULL), 0, 0, WGPUSampler(C_NULL), view),
                WGPUBindGroupEntry(C_NULL, 1, WGPUBuffer(C_NULL), 0, 0, rv.sampler, WGPUTextureView(C_NULL))]
     bg = _bind_group(gpu, rv.layout_tex, entries, _TEXTURE_BG_LABEL)
-    rv.tex_cache[key] = GPUTextureEntry(tex, view, bg, pixels)
+    rv.tex_cache[key] = GPUTextureEntry(tex, view, bg, pixels, checksum)
     return bg
+end
+
+"One `wgpuQueueWriteTexture` of `data` (rows of `bytes_per_row`, `w`×`h` texels) into the whole of `tex`, counted."
+function _write_texture!(gpu::GPU, tex::WGPUTexture, data::Array, bytes_per_row::Int, w::Int, h::Int)
+    dst = Ref(WGPUTexelCopyTextureInfo(tex, 0, WGPUOrigin3D(0, 0, 0), WGPUTextureAspect_All))
+    layout = Ref(WGPUTexelCopyBufferLayout(0, UInt32(bytes_per_row), UInt32(h)))
+    ext = Ref(WGPUExtent3D(UInt32(w), UInt32(h), 1))
+    GC.@preserve data dst layout ext wgpuQueueWriteTexture(gpu.queue, dst, pointer(data),
+                                                          Csize_t(sizeof(data)), layout, ext)
+    _GPU_UPLOAD_BYTES[] += sizeof(data)
+    _GPU_UPLOAD_CALLS[] += 1
+    return nothing
 end
 
 function _release_texture!(e::GPUTextureEntry)
@@ -701,12 +732,23 @@ const _RAMP_BG_LABEL = "Janim ramp bind group"
 Upload (or fetch) the 1D ramp texture of a FillGradient and its bind group
 (group 2, the texture layout: LINEAR, `float32-filterable`), keyed by the
 ramp vector's identity with the vector pinned, `rgba32float` because the
-stops were computed in Float64; emptied whole at 64 entries.
+stops were computed in Float64; emptied whole at 64 entries. A ramp written
+in place is written into its texture again, as an image is
+(`_ensure_texture!`).
 """
 function _ensure_ramp!(rv::GPURenderVM, ramp::Vector{Float32})
     key = objectid(ramp)
+    checksum = _content_checksum(ramp)
     entry = get(rv.ramp_cache, key, nothing)
-    entry !== nothing && return entry.bind_group
+    if entry !== nothing
+        entry.checksum == checksum && return entry.bind_group
+        if length(ramp) == 4 * RAMP_RESOLUTION
+            _write_texture!(rv.gpu, entry.texture, ramp, 16 * RAMP_RESOLUTION, RAMP_RESOLUTION, 1)
+            rv.ramp_cache[key] = GPURampEntry(entry.texture, entry.view, entry.bind_group, ramp, checksum)
+            return entry.bind_group
+        end
+        push!(rv.pending, pop!(rv.ramp_cache, key))  # resized in place: refused below, released after the submit
+    end
     if length(rv.ramp_cache) >= 64                    # session bound (textures.jl)
         for e in values(rv.ramp_cache)
             push!(rv.pending, e)                      # released after the submit
@@ -719,18 +761,12 @@ function _ensure_ramp!(rv::GPURenderVM, ramp::Vector{Float32})
     tex = _create_texture(gpu, RAMP_RESOLUTION, 1, WGPUTextureFormat_RGBA32Float,
                           WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst, _RAMP_LABEL)
     _GPU_OBJECTS[] += 1
-    dst = Ref(WGPUTexelCopyTextureInfo(tex, 0, WGPUOrigin3D(0, 0, 0), WGPUTextureAspect_All))
-    layout = Ref(WGPUTexelCopyBufferLayout(0, UInt32(16 * RAMP_RESOLUTION), UInt32(1)))
-    ext = Ref(WGPUExtent3D(UInt32(RAMP_RESOLUTION), 1, 1))
-    GC.@preserve ramp dst layout ext wgpuQueueWriteTexture(gpu.queue, dst, pointer(ramp),
-                                                          Csize_t(sizeof(ramp)), layout, ext)
-    _GPU_UPLOAD_BYTES[] += sizeof(ramp)
-    _GPU_UPLOAD_CALLS[] += 1
+    _write_texture!(gpu, tex, ramp, 16 * RAMP_RESOLUTION, RAMP_RESOLUTION, 1)
     view = wgpuTextureCreateView(tex, C_NULL)
     entries = [WGPUBindGroupEntry(C_NULL, 0, WGPUBuffer(C_NULL), 0, 0, WGPUSampler(C_NULL), view),
                WGPUBindGroupEntry(C_NULL, 1, WGPUBuffer(C_NULL), 0, 0, rv.sampler, WGPUTextureView(C_NULL))]
     bg = _bind_group(gpu, rv.layout_tex, entries, _RAMP_BG_LABEL)
-    rv.ramp_cache[key] = GPURampEntry(tex, view, bg, ramp)
+    rv.ramp_cache[key] = GPURampEntry(tex, view, bg, ramp, checksum)
     return bg
 end
 

@@ -215,6 +215,13 @@ TexturedSurface(surface, "map.png")  # an image mapped onto a mesh
 [`clip_layers`](@ref) turns an SVG's clip paths into the compositor's layers
 and masks.
 
+An image's `pixels` (4×w×h RGBA8, row 1 on top) are shared by its copies.
+Written in place — a live picture fed from one buffer — they reach the video:
+the renderer compares a checksum of the bytes it draws with the ones it
+uploaded (about 0.2 ms per 1080p image and frame, only in scenes with images)
+and writes the changed bytes into the same texture. `Janim.set_pixels!(m, px)`
+swaps in another array.
+
 ## Building your own
 
 The base constructor IS the extension seam:

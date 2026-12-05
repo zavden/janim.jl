@@ -238,6 +238,24 @@ end
 _rr_red(rows) = Float64[c[1] for c in rows]
 _rr_ramp_red(g) = Float64[g.ramp[4k-3] for k in 1:Janim.RAMP_RESOLUTION]
 
+# ── 6 · an image written in place is uploaded again (Janim.py 6503c9e) ────
+#
+# The renderer keeps one texture per pixel array (keyed by objectid) and never
+# looked at the array again: an array written in place, or handed again to
+# set_pixels!, stayed at its first picture in the video (render_mobjects with
+# a fresh VM hid it), until the cache flushed at 64 textures. Every lookup now
+# compares a CRC-32C of the bytes with the uploaded one and writes changed
+# bytes into the SAME texture, so the bind group stays valid.
+
+function _rr_rgba(value; w = 6, h = 4)
+    px = zeros(UInt8, 4, w, h)
+    px[1:3, :, :] .= UInt8(value)
+    px[4, :, :] .= 0xff
+    return px
+end
+
+_rr_uploads() = Janim._GPU_UPLOAD_CALLS[]
+
 @testset "Render round" begin
 
 @testset "dash tips: a collapsed head leaves the normal finite (98b7101)" begin
@@ -593,6 +611,79 @@ end
         for (proportion, grey) in zip((0.05, 0.25, 0.5, 0.75, 0.95), (13, 64, 128, 191, 242))
             column = argmin(abs.(t .- proportion))
             @test abs(inside[column, 91] - grey) <= 2
+        end
+    end
+end
+
+@testset "texture cache: an image written in place is uploaded again (6503c9e)" begin
+    rv = Janim.setup_render_vm(64, 36)
+    try
+        @testset "an unchanged array is uploaded once (control)" begin
+            px = _rr_rgba(10)
+            n0 = _rr_uploads()
+            bg = Janim._ensure_texture!(rv, px)
+            @test all(_ -> Janim._ensure_texture!(rv, px) == bg, 1:3)
+            @test _rr_uploads() == n0 + 1
+        end
+        @testset "an in-place write goes into the same texture" begin
+            px = _rr_rgba(10)
+            bg = Janim._ensure_texture!(rv, px)
+            texture = rv.tex_cache[objectid(px)].texture
+            n0 = _rr_uploads()
+            px[1:3, 3, 2] .= (200, 100, 50)
+            @test Janim._ensure_texture!(rv, px) == bg          # a new bind group would retire the draws
+            @test _rr_uploads() == n0 + 1                       # written again…
+            @test rv.tex_cache[objectid(px)].texture == texture  # …into the same texture
+            @test Janim._ensure_texture!(rv, px) == bg && _rr_uploads() == n0 + 1   # and only once
+        end
+        @testset "set_pixels! with the same array is uploaded" begin
+            buffer = _rr_rgba(0)
+            image = ImageMobject(buffer; height = 1.0)
+            @test image.pixels === buffer
+            Janim._ensure_texture!(rv, image.pixels)
+            n0 = _rr_uploads()
+            buffer[1:3, :, :] .= 90
+            Janim.set_pixels!(image, buffer)
+            Janim._ensure_texture!(rv, image.pixels)
+            @test _rr_uploads() == n0 + 1
+        end
+        @testset "copies share one texture and see the write" begin
+            image = ImageMobject(_rr_rgba(30); height = 1.0)
+            twin = copy(image)
+            bg = Janim._ensure_texture!(rv, image.pixels)
+            @test Janim._ensure_texture!(rv, twin.pixels) == bg
+            n0 = _rr_uploads()
+            image.pixels[1:3, :, :] .= 60
+            @test Janim._ensure_texture!(rv, twin.pixels) == bg && _rr_uploads() == n0 + 1
+        end
+        @testset "a gradient's ramp written in place is uploaded again" begin
+            ramp = fill(0.5f0, 4 * Janim.RAMP_RESOLUTION)
+            bg = Janim._ensure_ramp!(rv, ramp)
+            n0 = _rr_uploads()
+            @test Janim._ensure_ramp!(rv, ramp) == bg && _rr_uploads() == n0
+            ramp[1:4] .= 1
+            @test Janim._ensure_ramp!(rv, ramp) == bg && _rr_uploads() == n0 + 1
+        end
+        # a frame submits the queued writes before the VM releases the textures they target
+        render_mobjects([ImageMobject(_rr_rgba(0); height = 1.0)], Camera(width = 64, height = 36); rv)
+    finally
+        Janim.close_render_vm!(rv)
+    end
+
+    @testset "frames of one render VM follow an in-place write (GPU)" begin
+        cam = Camera(width = 160, height = 90)
+        rv2 = Janim.setup_render_vm(cam.width, cam.height)
+        try
+            px = _rr_rgba(40; w = 16, h = 9)
+            image = ImageMobject(px; height = 8.0)
+            first = render_mobjects([image], cam; rv = rv2)
+            px[1:3, :, :] .= 220                                 # written in place between frames
+            second = render_mobjects([image], cam; rv = rv2)
+            fresh = render_mobjects([ImageMobject(copy(px); height = 8.0)], cam; rv = rv2)
+            @test second != first
+            @test second == fresh
+        finally
+            Janim.close_render_vm!(rv2)
         end
     end
 end

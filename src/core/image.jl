@@ -13,10 +13,12 @@
 # TOP — the layout a texture upload consumes, so the upload is one copy and
 # uv (0,0) is the image's top-left corner.
 #
-# `pixels` is IMMUTABLE BY CONVENTION: `Base.copy` shares it (a texture can be
-# megabytes and the texture cache is keyed by the array's identity — shared pixels
-# = one texture on the GPU). To change the image, `set_pixels!` swaps the
-# whole array, which the cache sees as a new texture.
+# `pixels` is SHARED by copies: `Base.copy` shares it (a texture can be
+# megabytes and the texture cache is keyed by the array's identity — shared
+# pixels = one texture on the GPU). The cache compares a checksum of the bytes
+# with the one uploaded at every lookup, so an array written in place (or
+# handed again to `set_pixels!`) is uploaded again into the same texture and
+# shows in every copy that holds it; `set_pixels!` with a new array swaps it.
 
 using Colors: RGBA, red, green, blue, alpha
 using FixedPointNumbers: N0f8
@@ -111,7 +113,15 @@ ImageMobject(img::AbstractMatrix; kw...) = ImageMobject(_pixels_from_matrix(img)
 "The raster's dimensions in pixels, (w, h)."
 pixel_size(m::ImageMobject) = (size(m.pixels, 2), size(m.pixels, 3))
 
-"Swap the raster (a NEW array — copies share pixels, so never mutate in place)."
+"""
+    set_pixels!(m, pixels) → m
+
+Swap the raster for `pixels` (4×w×h RGBA8, row 1 on top). Copies share
+their pixels, so an array written in place shows in every copy that holds it:
+the renderer checks the bytes of each image it draws (a CRC-32C, about
+0.2 ms per 1080p image and frame) and uploads them again when they changed.
+Handing the same array back after writing into it is fine.
+"""
 set_pixels!(m::ImageMobject, px::Array{UInt8,3}) =
     (size(px, 1) == 4 || throw(ArgumentError("pixels must be 4×w×h")); m.pixels = px; m)
 
