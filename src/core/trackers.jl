@@ -353,10 +353,16 @@ function set_fill!(g::Group; kw...)
     return g
 end
 
-"See [`set_fill!`](@ref) — the stroke half, with the same refusal."
+"""
+See [`set_fill!`](@ref) — the stroke half, with the same refusal. A point
+cloud has no outline: a visible stroke goes to the other members and skips
+it, and one that draws nothing (a fade's `opacity = 0`) reaches it too.
+"""
 function set_stroke!(g::Group; kw...)
     any = false
+    visible = _asks_visible_stroke(get(kw, :color, nothing), get(kw, :width, nothing))
     for m in g.submobjects
+        visible && m isa DotCloud && continue
         if _can(set_stroke!, m)
             set_stroke!(m; kw...)
             any = true

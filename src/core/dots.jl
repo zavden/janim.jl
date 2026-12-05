@@ -31,11 +31,27 @@ A cloud of `length(points)` discs, one draw call however many there are.
 `radius` is in scene units. `glow_factor > 0` turns each disc into a soft
 falloff (`GlowDots` is the preset). Updaters mutate `get_points(dc)` in
 place — that IS the intended idiom for particle systems.
+
+Points are `(x, y, z)`, read as every point entry reads them (a vector of
+`Point3f` or of 3-tuples, one bare point, a flat list of coordinates, a
+matrix by rows); 2-D points are refused. An empty cloud keeps the colour,
+opacity and radius it was given for the points it gets later.
+
+A dot is a filled disc, so its fill IS its colour: [`set_fill!`](@ref) and
+the gradients paint the dots, [`get_color`](@ref) reads the first one, and
+[`match_style!`](@ref) works both ways. A cloud has no outline: a
+`set_stroke!` that asks for a visible one is an error, one that asks for
+none (what the fades send) is accepted. [`ShowCreation`](@ref) and
+`Uncreate` reveal it point by point, in array order.
 """
 mutable struct DotCloud <: Mobject
     points::Vector{Point3f}
     radii::Vector{Float32}          # per point, like GL's data["radius"]
     rgba::Vector{Vec4f}             # per point, like GL's data["rgba"]
+    # the style of points the cloud does not have yet (an empty cloud filled
+    # later): set by the constructor, set_color!, set_radius!, match_style!
+    default_fill_rgba::Vec4f
+    default_radius::Float32
     glow_factor::Float64
     anti_alias_width::Float64
     shading::NTuple{3,Float32}
@@ -48,15 +64,34 @@ mutable struct DotCloud <: Mobject
     z_index::Float64                # draw order — an attribute of every mobject (GL)
 end
 
-function DotCloud(points::AbstractVector; color = GREY_C, opacity::Real = 1.0,
-                  radius::Real = DEFAULT_TRUE_DOT_RADIUS,
-                  glow_factor::Real = 0.0, anti_alias_width::Real = 2.0)
-    pts = Point3f[Point3f(p) for p in points]
+function DotCloud(
+    points;
+    color = GREY_C,
+    opacity::Real = 1.0,
+    radius::Real = DEFAULT_TRUE_DOT_RADIUS,
+    glow_factor::Real = 0.0,
+    anti_alias_width::Real = 2.0,
+)
+    pts = Point3f[_point3(p) for p in _point_rows(points)]
     n = length(pts)
-    DotCloud(pts, fill(Float32(radius), n), fill(_rgba(color, opacity), n),
-             Float64(glow_factor), Float64(anti_alias_width),
-             (0f0, 0f0, 0f0), false, false,
-             Mobject[], Mobject[], Updater[], false, 0.0)
+    style = _rgba(color, opacity)
+    DotCloud(
+        pts,
+        fill(Float32(radius), n),
+        fill(style, n),
+        style,
+        Float32(radius),
+        Float64(glow_factor),
+        Float64(anti_alias_width),
+        (0f0, 0f0, 0f0),
+        false,
+        false,
+        Mobject[],
+        Mobject[],
+        Updater[],
+        false,
+        0.0,
+    )
 end
 DotCloud(; kw...) = DotCloud(Point3f[]; kw...)
 
@@ -88,18 +123,20 @@ get_points(m::DotCloud) = m.points
     set_points!(dc, points)
 
 Replaces the cloud. If the count changes, radii and colours keep their
-first `n` entries and REPEAT the last one to fill (empty cloud: the
-defaults) — the simple rule, stated, instead of GL's silent interpolation.
+first `n` entries and REPEAT the last one to fill (an empty cloud: the
+colour and radius it was given) — the simple rule, stated, instead of GL's
+silent interpolation. Points are read as every point entry reads them, and
+a refused call changes nothing.
 """
-function set_points!(m::DotCloud, points::AbstractVector)
-    pts = Point3f[Point3f(p) for p in points]
+function set_points!(m::DotCloud, points)
+    pts = Point3f[_point3(p) for p in _point_rows(points)]
     n = length(pts)
     _refit!(v, fallback) = begin
         isempty(v) ? fill(fallback, n) :
         n <= length(v) ? v[1:n] : vcat(v, fill(v[end], n - length(v)))
     end
-    m.radii = _refit!(m.radii, Float32(DEFAULT_TRUE_DOT_RADIUS))
-    m.rgba = _refit!(m.rgba, _rgba(GREY_C, 1.0))
+    m.radii = _refit!(m.radii, m.default_radius)
+    m.rgba = _refit!(m.rgba, m.default_fill_rgba)
     m.points = pts
     return m
 end
@@ -112,7 +149,7 @@ end
 Give every dot in the cloud the same radius, in scene units. For one radius per
 dot, [`set_radii!`](@ref).
 """
-set_radius!(m::DotCloud, r::Real) = (fill!(m.radii, Float32(r)); m)
+set_radius!(m::DotCloud, r::Real) = (fill!(m.radii, Float32(r)); m.default_radius = Float32(r); m)
 
 """
     set_radii!(cloud, rs)
@@ -183,10 +220,120 @@ function set_color!(m::DotCloud; color = nothing, opacity = nothing)
         a = opacity === nothing ? row[4] : Float32(opacity)
         m.rgba[i] = Vec4f(rgb[1], rgb[2], rgb[3], a)
     end
+    # and the style of points to come
+    d = m.default_fill_rgba
+    rgb = color === nothing ? d : _rgba(color, 1)
+    m.default_fill_rgba = Vec4f(rgb[1], rgb[2], rgb[3], opacity === nothing ? d[4] : Float32(opacity))
     return m
 end
 set_opacity!(m::DotCloud, op::Real) = set_color!(m; opacity = op)
-get_opacity(m::DotCloud) = isempty(m.rgba) ? 1.0 : Float64(m.rgba[1][4])
+get_opacity(m::DotCloud) = isempty(m.rgba) ? Float64(m.default_fill_rgba[4]) : Float64(m.rgba[1][4])
+
+"""
+    set_fill!(cloud; color, opacity)
+
+A dot is a filled disc: its fill IS its colour, so on a cloud this is
+[`set_color!`](@ref). What you do not name is kept (an opacity alone keeps
+each dot's colour).
+"""
+set_fill!(m::DotCloud; color = nothing, opacity = nothing, recurse::Bool = true) =
+    set_color!(m; color, opacity)
+
+"""
+    set_stroke!(cloud; color, width, opacity)
+
+A cloud has no outline. A call that draws none — an opacity alone, a width of
+0 — is accepted and changes nothing, because the fades send
+`set_stroke!(m; opacity = 0)` to whatever they fade (`FadeInFromPoint`,
+`FadeOutToPoint`, `FadeTransform` fade a cloud instead of failing). A call
+that asks for a visible outline — a width above 0, or a colour without
+`width = 0` — is an error that says how to colour and size the dots. A
+`Group` hands a visible stroke to its other members and skips its clouds.
+"""
+function set_stroke!(
+    m::DotCloud;
+    color = nothing,
+    width = nothing,
+    opacity = nothing,
+    recurse::Bool = true,
+)
+    _asks_visible_stroke(color, width) && throw(ArgumentError(
+        "a DotCloud has no stroke: its dots are filled discs; colour them " *
+        "with set_color! or set_fill! and size them with set_radius!"))
+    return m
+end
+"Does a set_stroke! call ask for an outline someone would see? (a width > 0, or a colour without a width)"
+_asks_visible_stroke(color, width) =
+    (width !== nothing && any(>(0), width)) || (color !== nothing && width === nothing)
+
+"""
+    get_color(cloud) → Vec4f
+
+The first dot's colour, opacity included, as ManimGL's (an empty cloud: the
+colour it was given). The colours of the others are `cloud.rgba`.
+"""
+get_color(m::DotCloud) = isempty(m.rgba) ? m.default_fill_rgba : m.rgba[1]
+
+"""
+    set_color_by_gradient!(cloud, colors...; direction = nothing)
+
+One colour per dot. Without `direction`, along the array order, mixed as
+[`color_gradient`](@ref) mixes (ManimGL's PMobject, the squares). With
+`direction` (e.g. `RIGHT`) each dot takes the colour where it lies across the
+cloud along that direction, mixed LINEARLY by channel (`by = :channels`, the
+ramp of ManimGL master and ManimCE): BLACK to WHITE is grey 0.5 half way.
+Every dot keeps its own opacity. `set_fill_by_gradient!` is the same.
+"""
+function set_color_by_gradient!(m::DotCloud, colors...; direction = nothing)
+    isempty(m.rgba) && return m
+    n = length(m.rgba)
+    rows = if direction === nothing
+        color_gradient(_expand_colors(colors), n)
+    else
+        d = SVector{3,Float64}(Point3f(direction))
+        (all(isfinite, d) && any(!iszero, d)) || throw(ArgumentError(
+            "a gradient direction needs three finite components, not all zero"))
+        d = d / sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3])
+        along = [(Float64(p[1]) * d[1] + Float64(p[2]) * d[2]) + Float64(p[3]) * d[3] for p in m.points]
+        low, high = extrema(along)
+        cols = _expand_colors(colors)
+        [interpolate_gradient(cols, high > low ? (t - low) / (high - low) : 0.0; by = :channels)
+         for t in along]
+    end
+    for i in 1:n
+        m.rgba[i] = Vec4f(rows[i][1], rows[i][2], rows[i][3], m.rgba[i][4])
+    end
+    return m
+end
+set_fill_by_gradient!(m::DotCloud, colors...; direction = nothing) =
+    set_color_by_gradient!(m, colors...; direction)
+set_stroke_by_gradient!(m::DotCloud, colors...; kw...) = throw(ArgumentError(
+    "a DotCloud has no stroke: colour its dots with set_color_by_gradient!"))
+
+"""
+    match_style!(cloud, other) · match_style!(shape, cloud)
+
+Onto a cloud: the colour and opacity `other` shows ([`get_color`](@ref): its
+fill's, or its outline's if it has no visible fill), and no outline, which a
+cloud has not; the radii stay. ManimGL's `Mobject.match_style`, which a GL
+cloud uses, is `set_color(other.get_color())` and
+`set_opacity(other.get_opacity())`: measured on GL 1.7 onto a white cloud,
+`Square()` filled RED at 0.5 gives RED at 0.5, a GREEN outline at 0.25 gives
+GREEN at 0.25. From a cloud onto a shape: the fill takes the first dot's
+colour and opacity, and the outline goes (width 0), since the cloud has none.
+"""
+function match_style!(m::DotCloud, other::Union{VMobject,DotCloud})
+    c = get_color(other)
+    return set_color!(m; color = c, opacity = c[4])
+end
+# a shape takes the first dot's colour, as from any mobject (`get_color`)
+match_color!(m::VMobject, other::DotCloud) = set_color!(m; color = get_color(other))
+function match_style!(m::VMobject, other::DotCloud)
+    c = get_color(other)
+    set_fill!(m; color = c, opacity = c[4])
+    set_stroke!(m; color = c, opacity = 0, width = 0)
+    return m
+end
 
 "Per-point colours (e.g. a colormap over speeds). Lengths must match."
 function set_colors!(m::DotCloud, colors::AbstractVector; opacity = nothing)
@@ -329,15 +476,58 @@ function interpolate!(d::DotCloud, a::DotCloud, b::DotCloud, α::Real)
     return d
 end
 
+# the style of points to come travels too: a cloud emptied after a
+# become!/restore! refills with the style it became
 become!(d::DotCloud, s::DotCloud) =
     (d.points = copy(s.points); d.radii = copy(s.radii); d.rgba = copy(s.rgba);
+     d.default_fill_rgba = s.default_fill_rgba; d.default_radius = s.default_radius;
      d.glow_factor = s.glow_factor; d.shading = s.shading;
      d.depth_test = s.depth_test; d)
 
-Base.copy(m::DotCloud) =
-    DotCloud(copy(m.points), copy(m.radii), copy(m.rgba), m.glow_factor,
-             m.anti_alias_width, m.shading, m.depth_test, m.fixed_in_frame,
-             Mobject[], Mobject[], copy(m.updaters), m.updating_suspended, m.z_index)
+Base.copy(m::DotCloud) = DotCloud(
+    copy(m.points),
+    copy(m.radii),
+    copy(m.rgba),
+    m.default_fill_rgba,
+    m.default_radius,
+    m.glow_factor,
+    m.anti_alias_width,
+    m.shading,
+    m.depth_test,
+    m.fixed_in_frame,
+    Mobject[],
+    Mobject[],
+    copy(m.updaters),
+    m.updating_suspended,
+    m.z_index,
+)
+
+"""
+    pointwise_become_partial!(cloud, source, a, b)
+
+Show only the dots of `source` from index `floor(a·n)` up to `floor(b·n)`,
+as ManimGL's PMobject reveals a cloud (`ShowCreation`, `Uncreate`; measured on
+GL: `(0, 0.5)` of ten points shows five). Unlike GL the COUNT does not
+change: the other dots stay, at opacity 0, so an updater that writes the
+arrays in place keeps working during the reveal and a later Transform still
+pairs dot k with dot k. (In a depth-tested cloud a hidden dot still writes
+depth, as the transparent rim of a glowing one does.)
+"""
+function pointwise_become_partial!(m::DotCloud, src::DotCloud, a::Real, b::Real)
+    n = length(src.points)
+    lower = floor(Int, clamp(Float64(a), 0.0, 1.0) * n)
+    upper = floor(Int, clamp(Float64(b), 0.0, 1.0) * n)
+    for (name, from) in ((:points, src.points), (:radii, src.radii), (:rgba, src.rgba))
+        current = getfield(m, name)
+        length(current) == length(from) ? copyto!(current, from) : setfield!(m, name, copy(from))
+    end
+    for i in eachindex(m.rgba)
+        (lower < i <= upper) && continue
+        r = m.rgba[i]
+        m.rgba[i] = Vec4f(r[1], r[2], r[3], 0f0)
+    end
+    return m
+end
 
 # ═══════════════════════════════════════════════════════════════════════
 # PGroup

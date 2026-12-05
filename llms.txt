@@ -141,6 +141,18 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 - VGroup3D(mobs...): a VGroup with depth_test on, shading (0.2,0.2,0.2) and
   joint_type :no_joint — the three things flat geometry needs to read as solid
   in space. PGroup(clouds...): a Group that REFUSES anything but point clouds.
+- Point clouds: DotCloud(points; color, opacity, radius, glow_factor),
+  TrueDot, GlowDot(s). A dot's fill IS its colour: set_fill!,
+  set_color_by_gradient!/set_fill_by_gradient! (array order, or
+  `direction = RIGHT` by position, mixed LINEARLY) paint the dots;
+  get_color(cloud) is the first dot's Vec4f; match_style! works both ways
+  (onto a cloud: the colour and opacity get_color reads off the other). No
+  outline: a visible set_stroke! raises, the fades' `opacity = 0` is
+  accepted, and a Group hands a visible stroke to its other members.
+  ShowCreation/Uncreate reveal a cloud by index, keeping its count (hidden
+  dots at opacity 0). Points are rows of (x, y, z), read as every point entry
+  reads them (2-D points raise), and an empty cloud keeps the colour and
+  radius it was given; become! carries them.
 - Vertex-list shapes: Polygram(group1, group2, ...) (several closed contours in
   ONE mobject), RegularPolygram(n; density) (the {n/density} star — gcd(n,d)
   contours, so the hexagram is TWO triangles), ConvexHull(points...) (Andrew's

@@ -291,3 +291,177 @@ end
     # it is still a plane: the Axes API and the fields
     @test plot(plane, x -> x) isa VMobject
 end
+
+# ── DotCloud (Janim.py e9bb08a, 1fd8ef5, 50ea308, acc84d5, 4755858, aa55d0e)
+
+function _line_cloud(n = 10; kw...)
+    xs = range(-3.0, 3.0; length = n)
+    return DotCloud([Point3f(x, 0, 0) for x in xs]; kw...)
+end
+_shown(cloud) = findall(r -> r[4] > 0, cloud.rgba)
+_rgb(v) = (v[1], v[2], v[3])
+
+@testset "ShowCreation and Uncreate reveal a cloud by index, keeping its count" begin
+    # Janim.jl showed a cloud whole from the first frame (only paths were cut)
+    cloud = _line_cloud(10; opacity = 0.8)
+    cloud.radii .= Float32.(range(0.05, 0.14; length = 10))
+    radii = copy(cloud.radii)
+    anim = ShowCreation(cloud)
+    Janim.begin!(anim)
+    Janim.interpolate!(anim, 0.5)
+    @test _shown(cloud) == 1:5                  # GL: half way shows 5 of 10
+    @test get_num_points(cloud) == 10 && length(cloud.rgba) == 10
+    @test all(r -> r[4] ≈ 0.8f0, cloud.rgba[1:5]) && cloud.radii == radii
+    Janim.interpolate!(anim, 0.0)
+    @test isempty(_shown(cloud))
+    Janim.finish!(anim)
+    @test _shown(cloud) == 1:10 && all(r -> r[4] ≈ 0.8f0, cloud.rgba)
+    # Uncreate hides from the end and hands the cloud back whole
+    gone = _line_cloud(8)
+    un = Uncreate(gone)
+    Janim.begin!(un)
+    Janim.interpolate!(un, 0.25)
+    shown = _shown(gone)
+    @test 0 < length(shown) < 8 && shown == 1:length(shown)
+    Janim.finish!(un)
+    @test _shown(gone) == 1:8
+    # an updater writing the arrays in place keeps working during the reveal
+    drifting = _line_cloud(6)
+    add_updater!(drifting, (m, dt) -> (m.points .+= Ref(Point3f(0, dt, 0))))
+    reveal = ShowCreation(drifting)
+    Janim.begin!(reveal)
+    for k in 0:9
+        Janim.interpolate!(reveal, (k + 0.5) / 10)
+        Janim.update!(drifting, 0.1)
+    end
+    Janim.finish!(reveal)
+    @test length(drifting.points) == length(drifting.rgba) == length(drifting.radii) == 6
+end
+
+@testset "set_fill! paints a cloud, a visible set_stroke! raises" begin
+    # Janim.jl: set_fill!, set_stroke! and the gradients were MethodErrors on a cloud
+    cloud = _line_cloud(4; color = YELLOW)
+    set_fill!(cloud; color = RED, opacity = 0.5)
+    @test all(r -> r ≈ Janim._rgba(RED, 0.5), cloud.rgba)
+    set_fill!(cloud; opacity = 0.25)
+    @test all(r -> r[4] ≈ 0.25f0, cloud.rgba) && _rgb(get_color(cloud)) == _rgb(Janim._rgba(RED, 1))
+    before = copy(cloud.rgba)
+    for kw in ((color = RED, width = 4), (width = 2,), (color = RED,))
+        @test _refused(() -> set_stroke!(cloud; kw...), "no stroke") === true
+    end
+    # what the fades send draws nothing: accepted, nothing changes
+    set_stroke!(cloud; opacity = 0)
+    set_stroke!(cloud; width = 0)
+    set_stroke!(cloud; color = BLACK, width = 0, opacity = 0)
+    @test cloud.rgba == before
+    # a Group hands a visible stroke to its paths and skips the cloud
+    sq = Square()
+    set_stroke!(Group(sq, cloud); color = RED, width = 4)
+    @test sq.stroke_width[1] == 4 && cloud.rgba == before
+    # so a fade from a point starts invisible
+    faded = _line_cloud(5; opacity = 0.9)
+    anim = FadeInFromPoint(faded, Point3f(0, 2, 0))
+    Janim.begin!(anim)
+    Janim.interpolate!(anim, 0.0)
+    @test all(r -> r[4] == 0, faded.rgba)
+    Janim.finish!(anim)
+    @test all(r -> r[4] ≈ 0.9f0, faded.rgba)
+end
+
+@testset "a cloud's gradients run by index, or by position with direction=" begin
+    cloud = _line_cloud(3; opacity = 0.6)
+    set_color_by_gradient!(cloud, RED, YELLOW)
+    @test [_rgb(r) for r in cloud.rgba] == [_rgb(c) for c in color_gradient([RED, YELLOW], 3)]
+    @test _rgb(cloud.rgba[3]) == (1f0, 1f0, 0f0) && all(r -> r[4] ≈ 0.6f0, cloud.rgba)
+    other = set_fill_by_gradient!(_line_cloud(3), RED, YELLOW)
+    @test [_rgb(r) for r in other.rgba] == [_rgb(r) for r in cloud.rgba]
+    @test _refused(() -> set_stroke_by_gradient!(cloud, RED, YELLOW), "no stroke") === true
+    # direction=: three points given right to left still run RED → YELLOW
+    # from left to right, mixed linearly by channel (GL master's and CE's ramp)
+    placed = DotCloud([Point3f(1, 0, 0), Point3f(0, 0, 0), Point3f(-1, 0, 0)])
+    set_color_by_gradient!(placed, RED, YELLOW; direction = RIGHT)
+    ends = color_gradient([RED, YELLOW], 3; by = :channels)
+    @test all(isapprox.(_rgb(placed.rgba[1]), _rgb(ends[3]); atol = 1e-6))
+    @test all(isapprox.(_rgb(placed.rgba[3]), _rgb(ends[1]); atol = 1e-6))
+    @test all(isapprox.(_rgb(placed.rgba[2]), _rgb(ends[2]); atol = 1e-6))
+    squares = color_gradient([RED, YELLOW], 3)[2]
+    @test maximum(abs.(_rgb(placed.rgba[2]) .- _rgb(squares))) > 0.05
+    by_fill = set_fill_by_gradient!(DotCloud(copy(placed.points)), RED, YELLOW; direction = RIGHT)
+    @test by_fill.rgba == placed.rgba
+    zero_direction() = set_color_by_gradient!(placed, RED, YELLOW; direction = (0, 0, 0))
+    @test _refused(zero_direction, "direction") === true
+end
+
+@testset "get_color reads the first dot; match_style! works both ways" begin
+    cloud = _line_cloud(3; color = YELLOW)
+    cloud.rgba[1] = Janim.Vec4f(1, 0, 0, 1)
+    @test get_color(cloud) == Janim.Vec4f(1, 0, 0, 1)
+    @test get_color(GlowDots(; color = RED)) == Janim._rgba(RED, 1)     # empty: the colour given
+    @test _rgb(get_color(match_color!(Square(), cloud))) == (1f0, 0f0, 0f0)
+    # a shape matched to a cloud: the first dot's colour, and no outline
+    square = set_stroke!(Square(); color = RED, width = 4)
+    match_style!(square, cloud)
+    @test square.fill_rgba[1] == Janim.Vec4f(1, 0, 0, 1) && square.stroke_width[1] == 0
+    # onto a cloud: the colour and opacity the other shows (GL 1.7 onto a
+    # white cloud: RED fill at 0.5, a GREEN outline at 0.25, a RED cloud at
+    # 0.3), no outline, the radii kept; Janim.jl had no method
+    white() = _line_cloud(3; color = WHITE, radius = 0.1)
+    for (other, color, opacity) in (
+            (set_fill!(Square(); color = RED, opacity = 0.5), RED, 0.5),
+            (set_stroke!(Square(); color = GREEN, opacity = 0.25), GREEN, 0.25),
+            (_line_cloud(3; color = RED, opacity = 0.3), RED, 0.3),
+        )
+        c = match_style!(white(), other)
+        @test all(r -> isapprox(r, Janim._rgba(color, opacity); atol = 1e-6), c.rgba)
+        @test all(==(0.1f0), c.radii)
+    end
+    # an empty cloud takes the style for the points it gets later
+    empty = match_style!(DotCloud(), set_fill!(Square(); color = RED, opacity = 0.5))
+    set_points!(empty, zeros(Point3f, 2))
+    @test all(r -> isapprox(r, Janim._rgba(RED, 0.5); atol = 1e-6), empty.rgba)
+end
+
+@testset "a cloud's points are rows of (x, y, z), read as a path's" begin
+    # Janim.jl: a bare Point3f became three dots on the diagonal, a flat
+    # list nine of them, and a matrix was a MethodError
+    for bad in (zeros(3, 2), zeros(4, 2), zeros(10))
+        @test _refused(() -> DotCloud(bad), "a z first") === true
+    end
+    cloud = _line_cloud(4)
+    @test _refused(() -> set_points!(cloud, zeros(3, 2)), "(x, y, z)") === true
+    @test get_num_points(cloud) == 4                    # a refused call changes nothing
+    @test get_points(DotCloud((1.0, 2.0, 0.0))) == [Point3f(1, 2, 0)]
+    @test get_points(DotCloud(Point3f(1, 2, 0))) == [Point3f(1, 2, 0)]
+    @test get_num_points(DotCloud()) == 0 && get_num_points(DotCloud([])) == 0
+    flat = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0]
+    corners = [Point3f(0, 0, 0), Point3f(1, 0, 0), Point3f(1, 1, 0)]
+    @test get_points(DotCloud(flat)) == corners
+    @test get_points(DotCloud(flat)) == get_points(set_points_as_corners!(VMobject(), flat))[1:2:end]
+    @test get_num_points(DotCloud(zeros(30))) == 10
+    @test get_points(DotCloud(Float32[0 1 2 3 4 5; 6 7 8 9 10 11])) ==
+          [Point3f(0, 1, 2), Point3f(3, 4, 5), Point3f(6, 7, 8), Point3f(9, 10, 11)]
+    @test get_points(DotCloud([0.0 0 0; 1 0 0; 1 1 0])) == corners
+    red = _line_cloud(2; color = RED, radius = 0.2)
+    set_points!(red, flat)
+    @test get_num_points(red) == 3 && all(==(0.2f0), red.radii) && red.rgba[3] == Janim._rgba(RED, 1)
+end
+
+@testset "an empty cloud keeps the style it was given; become! carries it" begin
+    # Janim.jl filled an empty cloud with grey dots of 0.05
+    cloud = DotCloud(; color = RED, radius = 0.2, opacity = 0.5)
+    set_points!(cloud, [Point3f(0, 0, 0), Point3f(1, 0, 0)])
+    @test all(==(0.2f0), cloud.radii) && all(==(Janim._rgba(RED, 0.5)), cloud.rgba)
+    later = set_radius!(set_color!(DotCloud(); color = YELLOW, opacity = 0.7), 0.1)
+    set_points!(later, zeros(Point3f, 3))
+    @test all(==(Janim._rgba(YELLOW, 0.7)), later.rgba) && all(==(0.1f0), later.radii)
+    # a cloud WITH points still refits from its last row
+    grown = DotCloud([Point3f(0, 0, 0)]; color = RED, radius = 0.3)
+    grown.rgba[1] = Janim.Vec4f(0, 0, 1, 1)
+    set_points!(grown, zeros(Point3f, 3))
+    @test all(==(Janim.Vec4f(0, 0, 1, 1)), grown.rgba) && all(==(0.3f0), grown.radii)
+    # become! carries the style of points to come
+    became = become!(DotCloud(; color = RED, radius = 0.2), DotCloud(; color = YELLOW, radius = 0.05, opacity = 0.5))
+    set_points!(became, [Point3f(0, 0, 0), Point3f(1, 0, 0)])
+    @test all(==(Janim._rgba(YELLOW, 0.5)), became.rgba) && all(==(0.05f0), became.radii)
+    @test copy(DotCloud(; color = RED)).default_fill_rgba == Janim._rgba(RED, 1)
+end

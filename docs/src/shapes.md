@@ -158,6 +158,18 @@ Careful with the pair of names: [`scale!`](@ref) on a cloud moves the POINTS
 (the particles spread apart) while [`scale_radii!`](@ref) makes the dots
 bigger.
 
+A dot is a filled disc, so its fill IS its colour: `set_fill!`,
+`set_color_by_gradient!` and `set_fill_by_gradient!` paint the dots (along
+the array order, or with `direction = RIGHT` by position, mixed linearly),
+`get_color` reads the first one, and `match_style!` works both ways. A cloud
+has no outline: a `set_stroke!` that asks for one is an error, while the
+`opacity = 0` a fade sends is accepted (so `FadeInFromPoint` fades a cloud).
+[`ShowCreation`](@ref) and `Uncreate` reveal it dot by dot in array order,
+keeping its count (the dots not shown yet sit at opacity 0). Points are
+`(x, y, z)` — a vector of points, a flat list of coordinates or a matrix by
+rows; 2-D points are an error, never guessed — and an empty cloud keeps the
+colour and radius it was given for the points it gets later.
+
 ## Fields
 
 ```julia

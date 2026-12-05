@@ -352,7 +352,9 @@ and formulas the equivalent is [`Write`](@ref), which draws glyph by glyph
 instead of stroke by stroke.
 
 `lag_ratio` staggers the children of a group, which is what turns "draw these
-five things" into a cascade rather than five simultaneous scribbles.
+five things" into a cascade rather than five simultaneous scribbles. A
+[`DotCloud`](@ref) appears dot by dot in array order, as in ManimGL, keeping
+its count (the dots not shown yet sit at opacity 0).
 [`Uncreate`](@ref) is this in reverse, and it hands the mobject back INTACT
 rather than leaving an empty husk.
 
@@ -405,6 +407,12 @@ end
 function interpolate!(c::ShowCreation, alpha::Real)
     n = length(c.pairs)
     for (i, (sub, from)) in enumerate(c.pairs)
+        # a point cloud appears dot by dot in array order (GL's PMobject),
+        # keeping its count: the hidden dots sit at opacity 0 (dots.jl)
+        if sub isa DotCloud
+            pointwise_become_partial!(sub, from, 0, _sub_alpha(c.base, alpha, i, n))
+            continue
+        end
         # drawing "half a curve" is a vector-path notion, not part of the
         # interpolation contract: here the type DOES decide.
         sub isa VMobject || continue
