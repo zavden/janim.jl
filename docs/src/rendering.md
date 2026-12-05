@@ -92,7 +92,7 @@ honoured, because the two routes (`render_composition` and the mp4) differ in
 orientation on anything with a vertical asymmetry (the VHS's torn band sits at
 the bottom of `render_composition`'s picture and at the top of the mp4's).
 There is no in-loop motion blur: `motion_blur > 1` is refused by name, and
-`render_frame_motion` accumulates sub-frames on the CPU.
+`render_frame_motion` accumulates sub-exposures of one run on the CPU.
 
 A `Scene` renders to an mp4 (or a transparent mov) or through `render_frame`,
 and previews too: the window is opened by GLFW WITHOUT a graphics API, a
@@ -213,9 +213,18 @@ it. `-n` is for exploring; [checkpoints](scenes.md) are what survive edits.
 render_frame_motion(construct, 1.7; n = 8, shutter = 0.5, png = "mb.png")
 ```
 
-One blurred FRAME: `n` sub-frames averaged in linear light inside the
+One blurred FRAME: `n` sub-exposures averaged in linear light inside the
 shutter (a fraction of the frame interval, 0.5 is cinema's 180°), centred on
-`t`. It is often the only way to see a subject that is invisible in a still.
+the frame at `t` (the first whose clock reaches it). It is often the only way
+to see a subject that is invisible in a still.
+
+The scene runs ONCE on its own clock: inside the shutter each frame's `dt` is
+split at the exposures and the playing animation is sampled at each instant,
+so every exposure is its own moment, and `n = 1` is that frame. The animation
+and updaters additive in `dt` are back on the video's timeline after the
+shutter; an integrator (an ODE stepped by `dt`) or an updater that acts once
+per call follows the split steps and leaves the video's timeline for good —
+lesson 5.5 measures how far.
 
 There is no in-loop motion blur for video: `Scene(motion_blur = n)` with
 `n > 1` and `janim render --motion-blur` are refused by name, and

@@ -579,10 +579,13 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 - Motion blur: there is NO in-loop motion blur. `Scene(...; motion_blur = n)`
   with n > 1 is an error, and so is `janim render --motion-blur`.
   `render_frame_motion(construct, t; n = 8, shutter = 0.5, fps, resolution,
-  png)` makes a blurred STILL: it averages n sub-frames inside the shutter (a
-  fraction of the frame interval; 0.5 = 180°), centred on t, on the CPU and
-  in linear light. Each sub-frame is an ordinary render, so updater-driven
-  motion smears too.
+  png)` makes a blurred STILL: n sub-exposures over `shutter / fps` (a
+  fraction of the frame interval; 0.5 = 180°) centred on the frame at t (the
+  first whose clock reaches t), from ONE run on the scene's clock (each
+  frame's dt split at the exposures, the animation sampled at each, forward
+  only), averaged on the CPU in linear light; n = 1 is that frame. Updaters
+  additive in dt end back on the video's timeline; an integrator stepped by
+  dt follows the split steps. A negative or non-finite shutter is an error.
 - The FRAMES are the promise; the mp4 CONTAINER is x264's. By default
   (`encoder_threads = nothing`) x264 runs multithreaded, which is bit-stable on
   one machine (10 of 10 renders of examples/scenes/04_space.jl at 1080p60 gave

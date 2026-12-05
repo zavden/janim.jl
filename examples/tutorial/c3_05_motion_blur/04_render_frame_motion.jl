@@ -3,20 +3,23 @@
 #     render_frame_motion(construct, t; n = 8, shutter = 0.5, fps = 30,
 #                         resolution = (854, 480), png = "f.png")
 #
-# The still-image sibling of `motion_blur`: it renders `n` sub-frames centred
-# on `t` and averages them. Same picture as the video's frame at `t`, without
-# encoding a video to look at one frame.
+# The still-image sibling of `motion_blur`: it takes `n` sub-exposures
+# centred on the frame at `t` and averages them. Same picture as the video's
+# frame at `t`, without encoding a video to look at one frame.
 #
 # It is the honest way to CHECK a blurred render before committing to it:
 # an instantaneous frame cannot show the subject of a blur lesson, and this does
 # (a lesson declares `PREVIEW_MOTION` for that).
 #
-# The sampling is symmetric about `t` (`t − dtf/2 + dtf(k+½)/n`), the same
-# midpoint rule the animation timeline uses, so the average is centred rather
-# than lagging half a shutter behind.
+# The sampling is symmetric about the frame at `t` (n instants spread over
+# `shutter / fps`, `(k+½)/n` of the way across), the same midpoint rule the
+# animation timeline uses, so the average is centred rather than lagging half
+# a shutter behind; `n = 1` IS that frame.
 #
-# Cost: n full renders. At n = 8 that is 8× one frame — which is nothing for a
-# still and is exactly why you check a still first.
+# Cost: one run of the scene, n draws. Inside the shutter the scene's dt is
+# split at the exposures and the animation is sampled at each instant, so
+# every exposure is its own moment — which is cheap for a still and is
+# exactly why you check a still first.
 #
 #   julia --project=. examples/tutorial/c3_05_motion_blur/04_render_frame_motion.jl
 

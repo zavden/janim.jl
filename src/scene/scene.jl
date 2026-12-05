@@ -89,6 +89,9 @@ mutable struct Scene
     # (`_show_companions!`): a copy among them gives way to its target only
     # where no layer draws that target already. Emptied when the play ends.
     companions::IdDict{Mobject,Nothing}
+    # The sub-exposures `render_frame_motion` takes from this run (an
+    # `_Exposure`), or nothing: `_advance!` splits a frame's dt at them.
+    exposure::Any
 end
 
 "The live mobjects of a composition (content, precomps, masks — and the
@@ -217,7 +220,7 @@ function Scene(; output::Union{Nothing,String} = nothing, preview::Bool = false,
                  nothing, false,
                  Tuple{String,Float64,Float64}[],
                  max(motion_blur, 1), Float64(shutter), nothing, prog,
-                 transparent, samples, IdDict{Mobject,Nothing}())
+                 transparent, samples, IdDict{Mobject,Nothing}(), nothing)
 end
 
 """
@@ -770,11 +773,12 @@ function _draw_frame!(scene::Scene)
 end
 
 """
-    _advance!(scene, dt; alpha_at = nothing)
+    _advance!(scene, dt; alpha_at = nothing, draw = true)
 
-One frame. `alpha_at(u)` — supplied by `play!` — places the animation at the
-fraction `u` of this frame (the hook for an in-loop motion blur, which does
-not exist); it is accepted and never called, so `play!` keeps its shape.
+One frame. `alpha_at(u)` — supplied by `play!` — places the playing animation
+at the fraction `u` of this frame (`u = ½` is the frame's own α).
+[`render_frame_motion`](@ref) calls it for the sub-exposures that fall in this
+frame (`_expose!`); a plain frame never does.
 """
 function _advance!(scene::Scene, dt::Real; alpha_at = nothing, draw::Bool = true)
     t_prev = scene.t
@@ -794,7 +798,11 @@ function _advance!(scene::Scene, dt::Real; alpha_at = nothing, draw::Bool = true
                   (scene.frame_range === nothing || scene.frames in scene.frame_range) &&
                   (scene.anim_range === nothing || scene.anim_index in scene.anim_range)
 
-    _update_all!(scene, dt)
+    if scene.exposure !== nothing && draw
+        _expose!(scene, t_prev, dt, alpha_at)
+    else
+        _update_all!(scene, dt)
+    end
     should_draw && _draw_frame!(scene)
 
     if should_draw
@@ -813,6 +821,82 @@ function _advance!(scene::Scene, dt::Real; alpha_at = nothing, draw::Bool = true
     # a skipped frame still advanced the state, and the live window needs to
     # be offered control after each one.
     scene.frame_hook === nothing || scene.frame_hook(scene)
+    return scene
+end
+
+# ── sub-exposures (render_frame_motion) ───────────────────────────────
+
+"""
+The sub-exposures [`render_frame_motion`](@ref) takes from one run: where they
+fall, in frames (sorted; frame `j` covers the positions `(j − 1, j]`), the
+next one due, and `take(scene)`, called at each one once the scene is at its
+instant — by default it draws the frame and adds it to the linear-light sum.
+"""
+mutable struct _Exposure
+    positions::Vector{Float64}
+    next::Int
+    take::Any
+end
+
+"""
+    _exposure_positions(t, n, shutter, fps) → Vector{Float64}
+
+Where the `n` exposures fall, in frames: spread evenly over `shutter` frames
+(`shutter / fps` seconds), `(k + ½)/n` of the way across, centred on the frame
+at `t` — the first whose clock reaches `t` (to 1e-12, as `render_frame` tests
+it). A `t` past every frame puts them all at the end.
+"""
+function _exposure_positions(t::Real, n::Int, shutter::Real, fps::Int)
+    capture_t = max(Float64(t), 0.5 / fps)
+    isinf(capture_t) && return fill(Inf, n)
+    frame = max(ceil(Int, (capture_t - 1e-12) * fps), 1)
+    return sort!([frame + shutter * ((k + 0.5) / n - 0.5) for k in 0:n-1])
+end
+
+"Whether `render_frame_motion` takes an exposure in `frame`."
+function _exposes(scene::Scene, frame::Int)
+    e = scene.exposure
+    e === nothing && return false
+    e = e::_Exposure
+    return e.next <= length(e.positions) && e.positions[e.next] <= frame
+end
+
+"""
+    _expose!(scene, before, dt, alpha_at)
+
+Take the sub-exposures that fall in this frame. One at `j + u` (`u ≤ 0`, in
+frames) shows the scene `u / fps` seconds before the frame's end: the
+updaters advanced to that instant (the frame's `dt` reaches them in pieces,
+and `scene.t` follows) and the playing animation sampled that much earlier
+(`alpha_at`). `play!` leaves the animation at the previous frame's α for such
+a frame, so here it only moves forward: a Succession driven back across a turn
+would begin that turn again. The frame then ends at its own clock with the
+animation at its own α. The updaters got the frame's whole `dt` in pieces,
+which leaves them where a plain frame does only when they are additive in
+`dt` (`shift!(m, v * dt)`).
+"""
+function _expose!(scene::Scene, before::Float64, dt::Real, alpha_at)
+    e = scene.exposure::_Exposure
+    stop = scene.t
+    elapsed = 0.0
+    offset = nothing
+    while e.next <= length(e.positions) && e.positions[e.next] <= scene.frames
+        offset = e.positions[e.next] - scene.frames            # frames, ≤ 0
+        instant = max(dt + offset / scene.fps, 0.0)
+        alpha_at === nothing || alpha_at(0.5 + offset)
+        scene.t = before + instant
+        _update_all!(scene, instant - elapsed)
+        elapsed = instant
+        e.take(scene)
+        e.next += 1
+    end
+    scene.t = stop
+    if offset === nothing
+        _update_all!(scene, dt)
+    elseif offset < 0
+        alpha_at === nothing || alpha_at(0.5)
+        _update_all!(scene, dt - elapsed)
+    end
     return scene
 end
 
@@ -909,12 +993,14 @@ function play!(scene::Scene, anims::Animation...; run_time = nothing)
         scene.last_alphas = [(k + 0.5) / n for k in 0:n-1]
         label = string(nameof(typeof(anim)))
         for (j, alpha) in enumerate(scene.last_alphas)
-            interpolate!(anim, alpha)
+            # a frame with sub-exposures samples the animation itself
+            # (`_expose!`), forward only, from the previous frame's α
+            _exposes(scene, scene.frames + 1) || interpolate!(anim, alpha)
             # `alpha_at` places an exposure inside the frame: u is the
             # fraction of frame j, so α = (j−1+u)/n, and u = ½ gives back
             # exactly `alpha`.
             _advance!(scene, 1 / scene.fps;
-                      alpha_at = u -> interpolate!(anim, (j - 1 + u) / n))
+                      alpha_at = u -> interpolate!(anim, clamp((j - 1 + u) / n, 0.0, 1.0)))
             _progress!(scene, label, j, n)
         end
     end
@@ -1100,25 +1186,64 @@ end
 """
     render_frame_motion(construct, t; n=8, shutter=0.5, fps=30, resolution, png=nothing)
 
-Motion blur by ACCUMULATION — averages n sub-frames inside the shutter
-(a fraction of the frame interval, 0.5 = 180°), centred on t (symmetric
-sampling). It multiplies one frame's cost by n, a render that has room to
-spare. It is the only motion blur: there is none in the loop.
+One frame with motion blur: `n` sub-exposures spread evenly over
+`shutter / fps` seconds (`shutter` is the fraction of the frame interval the
+shutter is open, 0.5 = cinema's 180°), centred on the frame at `t` — the
+first whose clock reaches `t` — and averaged in linear light. It is the only
+motion blur: there is none in the loop.
+
+The scene runs ONCE on its own clock. Inside the shutter the updaters advance
+in pieces (each frame's `dt` is split at the exposures) and the playing
+animation is sampled at each instant, moving forward only, so every exposure
+is a different moment; `n = 1` is that frame as [`render_frame`](@ref) draws
+it. A shutter wider than a frame (`shutter > 1`) reaches into the
+neighbouring frames; exposures past the end of the scene show its last state.
+A negative or non-finite `shutter` is an `ArgumentError`.
+
+The split steps add up to each frame's `dt`. So the animation, and updaters
+ADDITIVE in `dt` (`shift!(m, v * dt)`, a ValueTracker advanced by `dt`), are
+at each exposure where a finer clock would have them, and back on the video's
+timeline after the shutter (to rounding: the pieces are summed in floating
+point). An updater that integrates nonlinearly (an ODE or a spring stepped by
+`dt`) or acts once per call (appends a trail point, counts its calls, draws a
+random number) follows the split steps instead: its state leaves the video's
+at the first split frame and does not come back, which a wide shutter's later
+exposures show (lesson 5.5, `c3_05_motion_blur/05_physics_warning.jl`,
+measures how far a chaotic system drifts).
 """
 function render_frame_motion(construct::Function, t::Real; n::Int = 8,
                              shutter::Real = 0.5, fps::Int = 30,
                              resolution::Tuple{Int,Int} = (854, 480),
                              png::Union{Nothing,String} = nothing)
-    dtf = shutter / fps
-    acc = zeros(Float64, 3, resolution...)
-    for k in 0:n-1
-        tk = t - dtf / 2 + dtf * (k + 0.5) / n
-        # An exposure integrates LIGHT — decode each sub-frame, average in
-        # linear, encode once.
-        frame = render_frame(construct, max(tk, 1e-3); fps, resolution)
-        acc .+= srgb_to_linear.(Float64.(frame) ./ 255)
+    n >= 1 || throw(ArgumentError("render_frame_motion needs at least one exposure, got n = $n"))
+    (isfinite(shutter) && shutter >= 0) || throw(ArgumentError(
+        "shutter must be finite and ≥ 0, got $shutter"))
+    # An exposure integrates LIGHT: each sub-frame is decoded (a table of the
+    # same `srgb_to_linear`, one entry per byte), summed, and encoded once.
+    to_linear = [srgb_to_linear(v / 255) for v in 0:255]
+    total = zeros(Float64, 3, resolution...)
+    take = function (scene)
+        _draw_frame!(scene)
+        frame = read_rgb_topdown(scene.rv)
+        @inbounds for i in eachindex(total, frame)
+            total[i] += to_linear[Int(frame[i]) + 1]
+        end
+        return nothing
     end
-    img = UInt8.(clamp.(round.(Int, 255 .* linear_to_srgb.(acc ./ n)), 0, 255))
+    scene = Scene(; fps, resolution)
+    exposure = _Exposure(_exposure_positions(t, n, Float64(shutter), fps), 1, take)
+    scene.exposure = exposure
+    scene.capture_t = Inf                     # no plain frame is drawn
+    try
+        construct(scene)
+        while exposure.next <= length(exposure.positions)   # past the end: the last state
+            take(scene)
+            exposure.next += 1
+        end
+    finally
+        close(scene)
+    end
+    img = UInt8.(clamp.(round.(Int, 255 .* linear_to_srgb.(total ./ n)), 0, 255))
     png === nothing || save_png(png, img)
     return img
 end

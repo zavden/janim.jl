@@ -22,10 +22,19 @@
 #   updaters frame by frame without drawing, then finishes (ManimGL 1.7's
 #   order); a skipped wait runs its frames. The skipped run then matches the
 #   full one after the label.
+# - `render_frame_motion` takes its n sub-exposures from ONE run on the
+#   scene's clock, spread over `shutter / fps` and centred on the frame at t:
+#   each frame's dt is split at them and the playing animation is sampled at
+#   each instant, forward only. It used to call `render_frame` per instant,
+#   which snaps to the frame grid: a double image, and n runs of the scene.
+#   These tests render (256×144); the references are stills of the same bar
+#   placed by hand where each exposure should see it, averaged in linear
+#   light.
 #
-# The scenes here draw nothing: `capture_t` far ahead keeps every frame off
-# the GPU, so `play!` runs its real loop (adding, beginning, interpolating,
-# finishing, cleaning up) and a `frame_hook` reads the stage after each frame.
+# The scenes here draw nothing but those stills: `capture_t` far ahead keeps
+# every frame off the GPU, so `play!` runs its real loop (adding, beginning,
+# interpolating, finishing, cleaning up) and a `frame_hook` reads the stage
+# after each frame.
 # Building a `Scene` still opens the process's render VM, so the file needs a
 # GPU (or `JANIM_HEADLESS=1`). Run it alone with
 # `julia --project test/test_scene_round.jl`.
@@ -584,6 +593,110 @@ end
         (_, full), (_, skipped) = _run_both(spinner)
         @test isapprox(full, [0.6, 0.7]; atol = 1e-6)
         @test skipped == full
+    end
+end
+
+@testset "render_frame_motion" begin
+    FPS = 30
+    SIZE = (256, 144)
+    to_linear = [srgb_to_linear(v / 255) for v in 0:255]
+
+    function bar(x)
+        b = Rectangle(; width = 0.3, height = 3)
+        set_fill!(b; color = WHITE, opacity = 1)
+        set_stroke!(b; width = 0)
+        move_to!(b, Point3f(x, 0, 0))
+        return b
+    end
+    runs = Ref(0)
+    # x from -6 to 6 in one second: 0.4 units a frame at 30 fps
+    function slide(scene)
+        runs[] += 1
+        b = bar(-6)
+        add!(scene, b)
+        play!(scene, animate(b, (move_to!, Point3f(6, 0, 0)); rate_func = linear); run_time = 1.0)
+        wait!(scene, 0.2)
+    end
+    # the same speed from a dt-updater: x = -6 + 12 · clock
+    function drift(scene)
+        b = bar(-6)
+        add_updater!(b, (m, dt) -> shift!(m, RIGHT * (12 * dt)))
+        add!(scene, b)
+        wait!(scene, 1.0)
+    end
+    still(x) = scene -> (add!(scene, bar(x)); wait!(scene, 0.1))
+    offsets(n, shutter) = [shutter * ((k + 0.5) / n - 0.5) for k in 0:n-1]
+    function average_of_stills(positions)
+        total = zeros(Float64, 3, SIZE...)
+        for x in positions
+            frame = render_frame(still(x), 0.05; fps = FPS, resolution = SIZE)
+            total .+= getindex.(Ref(to_linear), Int.(frame) .+ 1)
+        end
+        return clamp.(round.(Int, 255 .* linear_to_srgb.(total ./ length(positions))), 0, 255)
+    end
+    worst(image, reference) = maximum(abs.(Int.(image) .- reference))
+
+    @testset "an animation's sub-exposures" begin
+        frame, count = 15, 30
+        for (n, shutter) in ((4, 1.0), (8, 0.5))
+            image = render_frame_motion(slide, frame / FPS; n, shutter, fps = FPS, resolution = SIZE)
+            positions = [-6 + 12 * (frame - 0.5 + u) / count for u in offsets(n, shutter)]
+            @test worst(image, average_of_stills(positions)) <= 2
+        end
+        # a shutter wider than a frame (the finer-clock call: shutter = n) spans n frames
+        image = render_frame_motion(slide, frame / FPS; n = 4, shutter = 4.0, fps = FPS, resolution = SIZE)
+        positions = [-6 + 12 * (frame - 0.5 + u) / count for u in offsets(4, 4.0)]
+        @test worst(image, average_of_stills(positions)) <= 2
+    end
+
+    @testset "a dt-updater's sub-exposures" begin
+        frame, n, shutter = 15, 4, 1.0
+        image = render_frame_motion(drift, frame / FPS; n, shutter, fps = FPS, resolution = SIZE)
+        positions = [-6 + 12 * (frame + u) / FPS for u in offsets(n, shutter)]
+        @test worst(image, average_of_stills(positions)) <= 2
+    end
+
+    @testset "the exposures go forward through a Succession" begin
+        # Two turns, right 2 then up 2, 1 s each (ApplyMethod makes its target
+        # when its turn begins). The frame's own α applied before the exposures
+        # drove the animation BACKWARDS, and a Succession driven back across a
+        # turn begins the earlier turn again: half the exposures of the frame
+        # after t = 1 showed the bar at (3.97, 2), not short of the corner
+        # (2, 0). No drawing: each exposure records where the bar is.
+        frame, count, n, shutter = 30, 60, 8, 1.0
+        seen = NTuple{2,Float64}[]
+        _with_scene(; fps = FPS) do scene
+            mover = bar(0)
+            scene.exposure = Janim._Exposure(Janim._exposure_positions(frame / FPS, n, shutter, FPS), 1,
+                                             s -> push!(seen, (get_center(mover)[1], get_center(mover)[2])))
+            add!(scene, mover)
+            play!(scene, Succession(
+                ApplyMethod(mover, (shift!, 2RIGHT); rate_func = linear),
+                ApplyMethod(mover, (shift!, 2UP); rate_func = linear),
+            ); run_time = 2.0)
+        end
+        wanted = [(4 * (frame - 0.5 + u) / count, 0.0) for u in offsets(n, shutter)]
+        @test length(seen) == n
+        @test all(isapprox.(first.(seen), first.(wanted); atol = 1e-5))
+        @test all(isapprox.(last.(seen), last.(wanted); atol = 1e-5))
+    end
+
+    @testset "one run, n = 1 is the frame at t, the shutter's range" begin
+        runs[] = 0
+        render_frame_motion(slide, 0.5; n = 8, fps = FPS, resolution = SIZE)
+        @test runs[] == 1
+        # the frame whose clock first reaches t. On the grid (t = 0.5 = 15/30)
+        # that is frame 15, which render_frame gives for t a hair earlier:
+        # render_frame(0.5) draws frames 15 AND 16 (the clock lands one ulp
+        # short of 0.5, both pass its test) and returns 16
+        for (t, same) in ((0.51, 0.51), (0.49, 0.49), (0.5, 0.5 - 1e-9), (2.0, 2.0))
+            sharp = render_frame(slide, same; fps = FPS, resolution = SIZE)
+            @test render_frame_motion(slide, t; n = 1, fps = FPS, resolution = SIZE) == sharp
+        end
+        for shutter in (-0.5, NaN, Inf)
+            @test_throws ArgumentError render_frame_motion(slide, 0.5; n = 2, shutter, fps = FPS, resolution = SIZE)
+        end
+        @test_throws ArgumentError render_frame_motion(slide, 0.5; n = 0, fps = FPS, resolution = SIZE)
     end
 end
 
