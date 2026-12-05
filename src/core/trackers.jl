@@ -920,6 +920,12 @@ end
 The [`ValueTracker`](@ref) verbs on a [`DecimalNumber`](@ref) — the same
 names ManimGL uses for both, so `animate(d, (set_value!, 5.0))` reads the same
 whichever holds the number. `set_value!` IS [`set_number!`](@ref).
+
+On a number, `animate(d, (set_value!, 30.0))` morphs the glyphs of the old
+string into those of the new one (ManimGL and ManimCE do the same) and ENDS
+as the number 30.0: its value and its glyphs are `DecimalNumber(30.0)`'s at
+that place, with no glyph left over from the morph. To COUNT instead, update
+it every frame: `add_updater!(d, m -> set_value!(m, get_value(tracker)))`.
 """
 set_value!(d::DecimalNumber, x::Real) = set_number!(d, x)
 increment_value!(d::DecimalNumber, dx::Real) = set_number!(d, d.value + dx)
@@ -928,8 +934,10 @@ increment_value!(d::DecimalNumber, dx::Real) = set_number!(d, d.value + dx)
 # concerned: the family, the updaters, the box and the transforms are the
 # group's — delegated ONCE for every wrapped type in wrappers.jl.
 # What is the number's own is the interpolation contract: the glyphs morph
-# and the value lerps, so `animate(d, (set_number!, 15.0))` is
-# ChangeDecimalToValue.
+# and the value lerps, so `animate(d, (set_number!, 15.0))` MORPHS the
+# glyphs of the old string into those of the new one, as GL and CE do, and
+# ends as the number 15.0 (Transform's finish!, `_end_transform_on!` below);
+# a number that COUNTS is an updater calling set_number!.
 is_interpolable(::DecimalNumber) = true
 function Base.copy(d::DecimalNumber)
     c = DecimalNumber(copy(d.group), d.value, d.num_decimal_places, d.size, d.color,
@@ -970,6 +978,13 @@ function scale!(d::DecimalNumber, factor::Real; min_scale_factor::Real = 1e-8, k
     return d
 end
 _scale_side_effects!(d::DecimalNumber, s::Float64) = (d.size *= s; nothing)
+# What a Transform that reached a number ends on (animations.jl `finish!`):
+# the target number as it was built, glyph for glyph. become! replaces the
+# glyphs when the aligned family has a padded one more (or fewer), so none
+# is left, and carries the value, the glyph keywords and the rest.
+_ends_as_target(::DecimalNumber, ::DecimalNumber) = true
+_end_transform_on!(dst::DecimalNumber, src::DecimalNumber) = become!(dst, src)
+
 function become!(dst::DecimalNumber, src::DecimalNumber)
     become!(dst.group, src.group)
     dst.value = src.value

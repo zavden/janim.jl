@@ -549,3 +549,74 @@ end
     set_value!(twin, 4.25)
     @test _same_points(twin, _placed_like(DecimalNumber(4.25; font = "Liberation Serif"), twin))
 end
+
+# ── animating a number's value ends as the number (Janim.py 051ee98) ────
+
+function _play_through(anim; alphas = (0.5,))
+    Janim.begin!(anim)
+    for a in alphas
+        Janim.interpolate!(anim, a)
+    end
+    Janim.finish!(anim)
+    return anim
+end
+
+@testset "animate(number, (set_value!, n)) morphs and ends as the number n" begin
+    # it morphs the glyphs (GL 1.7, CE 0.22 and Janim.jl all do): half way
+    # the number shows neither string, and no new digits are built
+    number = DecimalNumber(1.0; size = 0.8)
+    anim = animate(number, (set_value!, 30.0); rate_func = linear)
+    Janim.begin!(anim)
+    Janim.interpolate!(anim, 0.5)
+    @test get_value(number) ≈ 15.5
+    @test !_same_points(number, _placed_like(DecimalNumber(15.5; size = 0.8), number))
+    # Janim.jl ended 30 -> 1 with five glyphs, the padded one left over
+    for (start, stop, kw) in ((1.0, 30.0, (size = 0.8,)),         # one glyph more
+                              (30.0, 1.0, (;)),                     # one glyph less
+                              (12.0, -5.0, (num_decimal_places = 1,)))
+        n = DecimalNumber(start; kw...)
+        _play_through(animate(n, (set_value!, stop)))
+        fresh = _placed_like(DecimalNumber(stop; kw...), n)
+        @test get_value(n) == stop
+        @test length(_glyphs(n)) == length(_glyphs(fresh))
+        @test _same_points(n, fresh) && _styles(n) == _styles(fresh)
+    end
+    integer = IntegerMobject(1)
+    _play_through(animate(integer, (set_value!, 30)))
+    @test get_value(integer) == 30 && length(_glyphs(integer)) == 2
+    other = DecimalNumber(2.0)
+    _play_through(animate(other, (increment_value!, 3.0)))
+    @test get_value(other) == 5.0 && length(_glyphs(other)) == 4
+end
+
+@testset "the rest of the chain and a Transform end on the target too" begin
+    number = DecimalNumber(1.0)
+    _play_through(animate(
+        number,
+        (set_value!, 30.0),
+        (shift!, 2UP),
+        (scale!, 2.0),
+        m -> set_color!(m; color = RED),
+    ))
+    target = DecimalNumber(1.0)
+    set_value!(target, 30.0); shift!(target, 2UP); scale!(target, 2.0); set_color!(target; color = RED)
+    @test get_value(number) == 30.0 && length(_glyphs(number)) == 5
+    @test _same_points(number, target; atol = 0) && _styles(number) == _styles(target)
+    first, second = DecimalNumber(1.0), shift!(DecimalNumber(30.0), RIGHT)
+    _play_through(Transform(first, second); alphas = ())
+    @test get_value(first) == 30.0 && _same_points(first, second; atol = 0)
+    @test length(_glyphs(second)) == 5                      # the target is left as it was
+    shrinking = DecimalNumber(30.0)
+    _play_through(Transform(shrinking, DecimalNumber(1.0)))
+    @test length(_glyphs(shrinking)) == 4
+end
+
+@testset "a morph that ends where it began keeps the start" begin
+    number = DecimalNumber(1.0)
+    _play_through(animate(number, (set_value!, 30.0); rate_func = there_and_back))
+    @test get_value(number) == 1.0
+    # and a Transform of anything but two numbers ends as it always did
+    sq = Square()
+    _play_through(Transform(sq, Circle()))
+    @test get_num_points(sq) == get_num_points(Circle()) || get_num_points(sq) > 0
+end

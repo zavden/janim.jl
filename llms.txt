@@ -446,6 +446,10 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   style), keep the first glyph's current style (t2c's colours win over it),
   give new glyphs its z_index and joint type, keep the left edge
   (`edge_to_fix = ORIGIN` re-centres) and keep the number's keys.
+  animate(d, (set_value!, y)) MORPHS the glyphs of the old string into the
+  new one's, as GL and CE do, and ends as the number y (value and glyphs,
+  none left over; Transform(d1, d2) and Restore too); to COUNT, an updater
+  calling set_value!.
 - Addressing a formula: Tex(f; isolate=["x^2"]) then tex["x^2"]; t2c=Dict("x"=>RED)
   colours the parts; Tex("f(","x",")","+h") joins with spaces and isolates each
   argument (manimgl). Works on :math (every glyph knows its character) and on

@@ -192,20 +192,25 @@ mutable struct Transform <: Animation
     # How `align_data!` pads a shorter family: `:invisible` copies as
     # ManimGL, or `:visible` copies.
     padding::Symbol
+    # What `finish!` settles on: the target AS BUILT, kept by `begin!` before
+    # the alignment splits its curves and pads its children, for a mobject
+    # that ends as its target rather than as the aligned morph of it (a
+    # number becoming a number: `_ends_as_target`). `nothing` for the rest.
+    end_state::Union{Nothing,Mobject}
 end
 
 # The 7-argument form: the replace flag and the path arc default to "off".
 Transform(base::AnimBase, target, target_copy, create_target, create_starting,
           pairs::Vector{NTuple{3,Mobject}}, animatable::Vector{Bool}) =
     Transform(base, target, target_copy, create_target, create_starting,
-              pairs, animatable, false, 0.0, Point3f(OUT), :invisible)
+              pairs, animatable, false, 0.0, Point3f(OUT), :invisible, nothing)
 # The 10-argument form (sugar.jl's CyclicReplace) takes no padding.
 Transform(base::AnimBase, target, target_copy, create_target, create_starting,
           pairs::Vector{NTuple{3,Mobject}}, animatable::Vector{Bool},
           replace_in_scene::Bool, path_arc::Real, path_arc_axis) =
     Transform(base, target, target_copy, create_target, create_starting,
               pairs, animatable, replace_in_scene, Float64(path_arc),
-              Point3f(path_arc_axis), :invisible)
+              Point3f(path_arc_axis), :invisible, nothing)
 
 """
     Transform(mob, target; path_arc=0, path_arc_axis=OUT, padding=:invisible, kw...)
@@ -270,6 +275,8 @@ function begin!(t::Transform)
     # the target materialises NOW; the user's target is never mutated
     t.target_copy = t.create_target()
     t.create_starting === nothing || become!(mob, t.create_starting())
+    # a number ends as the target number it was built as (see `finish!`)
+    t.end_state = _ends_as_target(mob, t.target_copy) ? copy(t.target_copy) : nothing
     _align_pair!(mob, t.target_copy, t.padding)      # the contract hook (padded)
     t.base.starting_mobject = copy(mob)              # the snapshot, ALREADY aligned
     t.pairs = _families(mob, t.base.starting_mobject, t.target_copy)
@@ -298,6 +305,30 @@ function interpolate!(t::Transform, alpha::Real)
     end
     return t
 end
+
+"""
+    finish!(t::Transform) → t
+
+Land on `final_alpha`, as every animation does; and when the mobject is one
+that ENDS AS ITS TARGET (a [`DecimalNumber`](@ref) transformed into a
+number: `animate(n, (set_value!, 30))`, `Transform(d1, d2)`, `Restore`) and
+every member reached it, become the target as it was built. The morph ends
+with the target's outlines but in the family it was aligned to (curves
+split, a glyph padded in when the count shrank); the target as built has the
+target's value and glyphs, glyph for glyph. A rate function that ends
+elsewhere (`there_and_back`) keeps the interpolated end.
+"""
+function finish!(t::Transform)
+    interpolate!(t, t.base.final_alpha)
+    n = length(t.pairs)
+    if t.end_state !== nothing && all(i -> _sub_alpha(t.base, t.base.final_alpha, i, n) == 1, 1:n)
+        _end_transform_on!(t.base.mobject, t.end_state)
+    end
+    return t
+end
+
+"Does `mob` end as `target` itself rather than as the aligned morph of it? A number into a number."
+_ends_as_target(::Mobject, ::Mobject) = false
 
 # ── curved trajectories (manimlib/utils/paths.py:path_along_arc) ──────
 # Below this angle manimlib returns the straight path outright: the arc centre
