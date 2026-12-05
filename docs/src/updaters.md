@@ -100,6 +100,14 @@ counter = DecimalNumber(0.0; num_decimal_places = 1)
 add_updater!(counter, m -> set_number!(m, get_value(vt)))
 ```
 
+A number that only has to count once, with no tracker behind it, is an
+animation: `ChangeDecimalToValue(counter, 10)`, `CountInFrom(counter, 0)` or
+`ChangingDecimal(counter, α -> f(α))`. They rebuild the digits every frame
+and are linear, as ManimGL's are, unless you give them a `rate_func`.
+`animate(counter, (set_value!, 10.0))` is something else: it MORPHS the
+glyphs of the old number into those of the new one (as ManimGL and ManimCE
+do), and ends as the number 10.
+
 Three more are built on the same idea. [`ExponentialValueTracker`](@ref)
 stores the logarithm, so animating it from 1 to 1000 passes 31.6 halfway: it
 moves by equal FACTORS. [`Variable`](@ref) is "label = value" with its own

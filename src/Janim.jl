@@ -390,6 +390,7 @@ export Animation, Transform, ShowCreation, Create, FadeIn, FadeOut,
     # trackers and the numbers they drive
     ValueTracker, ComplexValueTracker, get_value, set_value!, increment_value!, Group,
     DecimalNumber, IntegerMobject, set_number!, always_redraw,
+    ChangingDecimal, ChangeDecimalToValue, CountInFrom,
     # the camera as an animatable mobject
     CameraFrame, scale_frame!, set_frame_height!, set_frame_width!, reset_frame!,
     increment_theta!, increment_phi!, increment_gamma!,

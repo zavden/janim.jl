@@ -1000,6 +1000,60 @@ function become!(dst::DecimalNumber, src::DecimalNumber)
 end
 
 # ═══════════════════════════════════════════════════════════════════════
+# The counters: a number that COUNTS (GL's animation/numbers.py)
+# ═══════════════════════════════════════════════════════════════════════
+#
+# Each frame rebuilds the digits of the current value with set_value!, where
+# animate(d, (set_value!, x)) morphs the old glyphs into the new ones. They
+# are linear unless given a `rate_func`: ManimGL's ChangingDecimal never
+# calls the rate function (measured on GL: ChangeDecimalToValue(0 → 10) reads
+# 1, 2.5, 5, 7.5, 9 at α = 0.1 … 0.9 with smooth, linear or there_and_back),
+# ManimCE eases them with its smooth default, and Janim keeps GL's linear
+# default and honours a rate function given to it (Janim.py's 637e901 does
+# the same). They are UpdateFromAlphaFunc underneath: no snapshot, the rate
+# function applied once, `run_time` and `lag_ratio` as anywhere.
+
+"""
+    ChangingDecimal(number, f; rate_func = linear, kw...)
+
+Count: every frame `set_value!(number, f(α))`, the digits rebuilt for the
+value. Linear unless given a `rate_func` (ManimGL's are always linear;
+ManimCE eases them). `kw` goes to the animation (`run_time`…).
+
+```julia
+play!(scene, ChangingDecimal(d, α -> 100 * α^2); run_time = 2)
+```
+"""
+function ChangingDecimal(number::DecimalNumber, f; rate_func = linear, kw...)
+    return UpdateFromAlphaFunc(number, (m, α) -> set_value!(m, f(α)); rate_func, kw...)
+end
+ChangingDecimal(m::Mobject, f; kw...) = throw(ArgumentError(
+    "ChangingDecimal animates a DecimalNumber (or an IntegerMobject); a " *
+    "$(typeof(m)) has no value to count"))
+
+"""
+    ChangeDecimalToValue(number, target; rate_func = linear, kw...)
+
+Count from the value `number` shows NOW (when the animation is built, as in
+ManimGL) to `target`. To morph the glyphs instead, `animate(number,
+(set_value!, target))`.
+"""
+function ChangeDecimalToValue(number::Mobject, target::Real; kw...)
+    start = number isa DecimalNumber ? number.value : 0.0
+    return ChangingDecimal(number, α -> (1 - α) * start + α * target; kw...)
+end
+
+"""
+    CountInFrom(number, source = 0; rate_func = linear, kw...)
+
+Count from `source` up (or down) to the value `number` shows now.
+"""
+function CountInFrom(number::Mobject, source::Real = 0; kw...)
+    stop = number isa DecimalNumber ? number.value : 0.0
+    return ChangingDecimal(number, α -> (1 - α) * source + α * stop; kw...)
+end
+
+# ═══════════════════════════════════════════════════════════════════════
 # TracedPath — the trail of a moving point
 # ═══════════════════════════════════════════════════════════════════════
 #

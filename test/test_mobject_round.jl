@@ -620,3 +620,41 @@ end
     _play_through(Transform(sq, Circle()))
     @test get_num_points(sq) == get_num_points(Circle()) || get_num_points(sq) > 0
 end
+
+# ── the counters (Janim.py 637e901; Janim.jl had none) ──────────────────
+
+const _ALPHAS = (0.1, 0.25, 0.5, 0.75, 0.9)
+
+function _counted(anim, number)
+    Janim.begin!(anim)
+    seen = Float64[]
+    for a in _ALPHAS
+        Janim.interpolate!(anim, a)
+        push!(seen, round(Float64(get_value(number)); digits = 6))
+    end
+    Janim.finish!(anim)
+    return seen
+end
+
+@testset "the counters count, linearly unless given a rate_func" begin
+    # GL: ChangeDecimalToValue(DecimalNumber(0), 10) reads 1, 2.5, 5, 7.5, 9
+    # whatever the rate function (it never calls it)
+    number = DecimalNumber(0.0)
+    @test _counted(ChangeDecimalToValue(number, 10), number) == [1.0, 2.5, 5.0, 7.5, 9.0]
+    @test get_value(number) == 10.0
+    @test length(_glyphs(number)) == 5                       # "10.00", rebuilt, not morphed
+    expected = [round(10 * smooth(a); digits = 6) for a in _ALPHAS]
+    number = DecimalNumber(0.0)
+    @test _counted(ChangeDecimalToValue(number, 10; rate_func = smooth), number) == expected
+    number = DecimalNumber(10.0)
+    @test _counted(CountInFrom(number, 0; rate_func = smooth), number) == expected
+    number = DecimalNumber(0.0)
+    @test _counted(ChangingDecimal(number, a -> 10a; rate_func = smooth), number) == expected
+    number = DecimalNumber(0.0)
+    _counted(ChangeDecimalToValue(number, 10; rate_func = there_and_back), number)
+    @test get_value(number) == 0.0                           # there_and_back ends where it began
+    whole = IntegerMobject(0)
+    _counted(ChangeDecimalToValue(whole, 12), whole)
+    @test get_value(whole) === 12
+    @test _refused(() -> ChangingDecimal(Square(), a -> 3a), "DecimalNumber") === true
+end
