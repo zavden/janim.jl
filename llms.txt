@@ -321,6 +321,10 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   AnimationGroup, Succession, LaggedStart, TransformMatchingTex (keys; `match_shapes=true`
   pairs the leftovers by resemblance), TransformMatchingShapes (no keys: a Hungarian
   assignment over GL's shape distance, pairs under `threshold=0.05` morph, the rest fade).
+  Succession begins each turn when it comes, and a mobject a later turn brings
+  comes on stage then (play! adds only the first turn's; one already on stage
+  stays where it is: CE's order, GL 1.7 showed it early); every turn begins and
+  finishes in order, even one shorter than a frame, and finish! runs them all.
   Animations END like ManimGL: `finish!` lands on `final_alpha` (1.0; a
   FadeOut/VFadeOut/FadeOutToPoint has 0.0, so the mobject comes back INTACT
   and the stage hides it — `FadeOut(m; final_alpha = 1.0)` leaves it dark),

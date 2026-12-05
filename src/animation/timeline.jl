@@ -85,8 +85,10 @@ function play!(tl::Timeline, anims::Animation...; run_time = nothing)
     rt = _check_duration(get_run_time(anim), tl.fps, "run_time")
     # Register the LEAF mobjects, never a group's synthetic container — same
     # rule as Scene's play!, one mechanism for both.
-    # GL's guard — see `_add_animated!` (core/wrappers.jl)
-    _add_animated!(tl, (mobject_of(leaf) for leaf in _leaf_animations(anim)))
+    # GL's guard — see `_add_animated!` (core/wrappers.jl); a Succession's
+    # later turns bring theirs when they begin, through the stage bound here.
+    _stage_animated!(tl, anim)
+    _bind_stage!(anim, tl)
     n = max(1, round(Int, rt * tl.fps))
     begin!(anim)
     tl.last_alphas = [(k + 0.5) / n for k in 0:n-1]    # ← the sampling invariant

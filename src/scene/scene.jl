@@ -728,7 +728,10 @@ function play!(scene::Scene, anims::Animation...; run_time = nothing)
     # separately, and every departure from that had a measured consequence.
     # ManimGL's guard (`scene.py:554`) — only what is NOWHERE on the
     # stage joins it. A leaf that already lives inside a root stays there.
-    _add_animated!(scene, (mobject_of(leaf) for leaf in _leaf_animations(anim)))
+    # A Succession's later turns bring theirs when they begin, through the
+    # stage bound here.
+    _stage_animated!(scene, anim)
+    _bind_stage!(anim, scene)
     begin!(anim)
 
     # Skip mode: everything before the target checkpoint costs only the

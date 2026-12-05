@@ -627,17 +627,31 @@ timings match: a Succession begins each animation LAZILY, when its turn
 arrives. That is what makes chaining several animations over the SAME mobject
 correct — the second one snapshots the state the first one left, instead of the
 state everything had at the start.
+
+A mobject that a later turn brings comes on stage at that turn, too:
+[`play!`](@ref) adds only the first turn's mobjects, and each later turn adds
+its own when it begins — a new mobject on top, one already on stage left where
+it is (ManimCE's order; ManimGL 1.7 adds the whole group at once, so
+`Succession(FadeIn(a), FadeIn(b))` showed `b` at full opacity until its turn).
+Every turn begins and finishes in order, even one shorter than a frame, and
+[`finish!`](@ref) runs every turn that has not run yet — a Succession skipped
+by `--from` applies them all. The turns are equal slices of the run, as in
+ManimGL.
 """
 mutable struct Succession <: Animation
     base::AnimBase
     animations::Vector{Animation}
     anims_with_timings::Vector{Tuple{Animation,Float64,Float64}}
     active::Int
+    # The stage that brings each later turn's mobjects on when that turn
+    # begins: `play!` hands it over (`_bind_stage!`) and `clean_up!` lets it
+    # go; `nothing` for a Succession driven by hand.
+    stage::Any
 end
 
 function Succession(anims::Animation...; kw...)
     g = AnimationGroup(anims...; lag_ratio = 1.0, kw...)   # reuse the time algebra
-    Succession(g.base, g.animations, g.anims_with_timings, 0)
+    Succession(g.base, g.animations, g.anims_with_timings, 0, nothing)
 end
 
 function begin!(s::Succession)
@@ -647,41 +661,101 @@ function begin!(s::Succession)
     return s
 end
 
-function interpolate!(s::Succession, alpha::Real)
-    idx0, sub = integer_interpolate(0, length(s.animations), alpha)
-    i = idx0 + 1
-    if i != s.active
+"""
+    _turn_to!(s, i) → s
+
+Make turn `i` the active one. Forwards, EVERY turn in between finishes and the
+next begins, in order — jumping straight to `i` left a turn shorter than a frame
+never begun nor finished (five shifts played in two frames moved only three
+dots) — and each turn's mobjects come on stage before it begins, through the
+stage `play!` bound (`_stage_animated!`). Backwards (a cycling updater drives
+it), turn `i` begins again.
+"""
+function _turn_to!(s::Succession, i::Int)
+    if i < s.active
         finish!(s.animations[s.active])
         begin!(s.animations[i])
         s.active = i
+        return s
     end
-    interpolate!(s.animations[i], sub)
+    while s.active < i
+        finish!(s.animations[s.active])
+        s.active += 1
+        turn = s.animations[s.active]
+        s.stage === nothing || _stage_animated!(s.stage, turn)
+        begin!(turn)
+    end
     return s
 end
 
-finish!(s::Succession) = (finish!(s.animations[s.active]); s)
+function interpolate!(s::Succession, alpha::Real)
+    idx0, sub = integer_interpolate(0, length(s.animations), alpha)
+    _turn_to!(s, idx0 + 1)
+    interpolate!(s.animations[idx0 + 1], sub)
+    return s
+end
+
+function finish!(s::Succession)
+    s.active == 0 && throw(ArgumentError("finish! on a Succession that was never begun"))
+    _turn_to!(s, length(s.animations))
+    finish!(s.animations[s.active])
+    return s
+end
 
 """
     _leaf_animations(a) → Vector{Animation}
 
-The leaf animations under `a`, recursing through `AnimationGroup` and
-`Succession` (`LaggedStart` IS an `AnimationGroup`; everything else — a
-`TransformMatchingTex` included — is a leaf that owns its mobject).
+The leaf animations whose mobjects [`play!`](@ref) puts on stage when it
+begins: under an `AnimationGroup` all of them, under a `Succession` only its
+first turn's — each later turn brings its own when it begins (`_turn_to!`).
+`LaggedStart` IS an `AnimationGroup`; everything else — a
+`TransformMatchingTex` included — is a leaf that owns its mobject.
 
-What a scene registers as roots and what the removers act on are the
-LEAVES' mobjects, exactly as ManimGL adds each one to `scene.mobjects`
-separately. Registering the container's synthetic `VGroup`/`Group` instead
-would make removers silently no-op, make `remove!` do nothing, draw a later
-`add!`ed mobject twice, and stack a `ReplacementTransform`'s source over its
-target.
+What a scene registers as roots are the LEAVES' mobjects, exactly as ManimGL
+adds each one to `scene.mobjects` separately. Registering the container's
+synthetic `VGroup`/`Group` instead would make removers silently no-op, make
+`remove!` do nothing, draw a later `add!`ed mobject twice, and stack a
+`ReplacementTransform`'s source over its target.
 """
 function _leaf_animations(a::Animation)
     a isa AnimationGroup || a isa Succession || return Animation[a]
+    children = a isa Succession ? a.animations[1:min(1, end)] : a.animations
     leaves = Animation[]
-    for child in a.animations
+    for child in children
         append!(leaves, _leaf_animations(child))
     end
     return leaves
+end
+
+"""
+    _stage_animated!(stage, anim) → stage
+
+Put on `stage` the mobjects of `anim`'s leaves that it does not hold yet
+([`_leaf_animations`](@ref), through ManimGL's guard `_add_animated!`). `play!`
+calls it for the animation it plays, and a `Succession` for each later turn.
+"""
+_stage_animated!(stage, anim::Animation) =
+    _add_animated!(stage, (mobject_of(leaf) for leaf in _leaf_animations(anim)))
+
+"""
+    _bind_stage!(anim, stage) → anim
+
+Hand every `Succession` in `anim`'s tree the stage that brings its later turns'
+mobjects on. `play!` calls it once, before `begin!`.
+"""
+_bind_stage!(a::Animation, stage) = a
+function _bind_stage!(g::AnimationGroup, stage)
+    for child in g.animations
+        _bind_stage!(child, stage)
+    end
+    return g
+end
+function _bind_stage!(s::Succession, stage)
+    s.stage = stage
+    for child in s.animations
+        _bind_stage!(child, stage)
+    end
+    return s
 end
 
 function begin!(g::AnimationGroup)
@@ -799,6 +873,7 @@ function clean_up!(g::AnimationGroup, stage)
 end
 
 function clean_up!(s::Succession, stage)     # GL: inherits AnimationGroup's
+    s.stage = nothing
     for a in s.animations
         clean_up!(a, stage)
     end

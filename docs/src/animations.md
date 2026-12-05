@@ -196,6 +196,14 @@ LAZILY, when its turn arrives. That is what makes chaining several animations
 over the SAME mobject correct, because the second one snapshots what the first
 one left rather than the state everything had at the start.
 
+A mobject a later turn brings comes on stage at that turn too:
+`Succession(FadeIn(a), FadeIn(b))` shows nothing of `b` until its fade
+begins, and a mobject already on stage stays where it is. That is ManimCE's
+order; ManimGL 1.7 adds the whole group when the play begins, so `b` sat there
+at full opacity through the first turn. Every turn begins and finishes in
+order, even a turn shorter than a frame, and a Succession skipped by `--from`
+applies them all.
+
 `lag_ratio` also works on the CHILDREN of a single animation, which is what
 turns "draw these five things" into a ripple:
 
