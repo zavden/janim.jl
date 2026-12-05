@@ -31,18 +31,40 @@ function vector_area(m::VMobject)
     return area
 end
 
-"The mobject's unit normal (get_unit_normal): the area vector, normalised."
+"""
+The mobject's unit normal (get_unit_normal): the area vector, normalised.
+When the anchors enclose no area (one curve, collinear anchors) it is the
+cross product of the first two segments that have length, and OUT when
+there are fewer than two — so the collapsed head of a dash or of a
+`ShowPassingFlash` window reads what the piece cut off by itself reads.
+"""
 function unit_normal_of(m::VMobject)
     get_num_points(m) < 3 && return Point3f(0, 0, 1)
     av = vector_area(m)
     a = norm(av)
     a > 0 && return Point3f(av / a)
     p = m.points
-    v1 = normalize(SVector{3,Float64}(p[2] - p[1]))
-    v2 = normalize(SVector{3,Float64}(p[3] - p[2]))
+    first, second = p[2] - p[1], p[3] - p[2]
+    if !(any(!iszero, first) && any(!iszero, second))
+        # A side of no length has no direction (`normalize` makes it NaN, and
+        # a NaN normal turns every joint angle NaN: the stroke shader then
+        # draws blades at both tips). `pointwise_become_partial!` collapses
+        # every curve before `a` onto the start, so a dash or a
+        # `ShowPassingFlash` window begins with such sides: read the first
+        # two segments that HAVE length instead, the pair the same piece cut
+        # off by itself reads here (bit for bit). Fewer than two: no plane to
+        # speak of.
+        k1 = findfirst(i -> any(!iszero, p[i+1] - p[i]), 1:length(p)-1)
+        k1 === nothing && return Point3f(0, 0, 1)
+        k2 = findnext(i -> any(!iszero, p[i+1] - p[i]), 1:length(p)-1, k1 + 1)
+        k2 === nothing && return Point3f(0, 0, 1)
+        first, second = p[k1+1] - p[k1], p[k2+1] - p[k2]
+    end
+    v1 = normalize(SVector{3,Float64}(first))
+    v2 = normalize(SVector{3,Float64}(second))
     cp = SVector{3,Float64}(v1[2]v2[3] - v1[3]v2[2], v1[3]v2[1] - v1[1]v2[3], v1[1]v2[2] - v1[2]v2[1])
     ncp = norm(cp)
-    ncp < 1e-6 && return Point3f(0, 0, 1)
+    ncp >= 1e-6 || return Point3f(0, 0, 1)        # NaN included
     return Point3f(cp / ncp)
 end
 
