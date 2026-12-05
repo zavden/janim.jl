@@ -326,7 +326,9 @@ match_color!(m::VMobject, other::VMobject) = set_color!(m; color = get_color(oth
 """
     match_style!(m, other)
 
-Copy `other`'s style: fill and stroke colour and opacity, width and shading.
+Copy `other`'s style: fill and stroke colour and opacity, width, which side
+of the fill the stroke goes (`stroke_behind`, as GL's `match_style` does) and
+shading.
 It takes the FIRST row of the SoA style (per-point style that is not uniform
 gets flattened — like GL's match_style).
 """
@@ -335,7 +337,7 @@ function match_style!(m::VMobject, other::VMobject)
     sr = isempty(other.stroke_rgba) ? other.default_stroke_rgba : other.stroke_rgba[1]
     sw = isempty(other.stroke_width) ? other.default_stroke_width : other.stroke_width[1]
     set_fill!(m; color = fr, opacity = fr[4])
-    set_stroke!(m; color = sr, opacity = sr[4], width = sw)
+    set_stroke!(m; color = sr, opacity = sr[4], width = sw, behind = other.stroke_behind)
     for sub in get_family(m)
         sub isa VMobject && (sub.shading = other.shading)
     end

@@ -102,6 +102,11 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   Meshes: ThreeDModel("file.obj"; height=3) — a Group, one mesh per MTL material
   (map_Kd → textured, Kd → coloured), lit, depth-tested, centred.
 - Style: set_fill!(m; color, opacity), set_stroke!(m; color, width, opacity).
+  set_backstroke!(m; color = BLACK, width = 3) (GL's set_backstroke, =
+  set_stroke!(m; color, width, behind = true)) draws the stroke UNDER the
+  fill: the legible-label halo, set_backstroke!(TextMobject("x"); width = 8),
+  every glyph over every outline. copy, become!/restore! and match_style!
+  carry it; set_stroke!(m; behind = false) puts it back on top.
 - Transforms: shift!, scale!, rotate!, move_to!, set_width!, flip!,
   apply_points_function!.
 - Relative layout (ALWAYS use this instead of hand-written coordinates):

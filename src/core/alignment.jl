@@ -207,6 +207,7 @@ function Base.copy(m::VMobject{S}) where {S}
     c.fill_gradient = m.fill_gradient   # shared: the spec is immutable
     c.z_index = m.z_index               # draw order is mobject data too
     c.joint_type = m.joint_type         # how it turns a corner travels too
+    c.stroke_behind = m.stroke_behind   # …and which side of the fill its stroke goes
     c.updaters = copy(m.updaters)       # GL's `list(self.updaters)` (mobject.py:693)
     c.updating_suspended = m.updating_suspended
     for child in m.submobjects
@@ -397,6 +398,7 @@ function become!(m::VMobject, other::VMobject)
     m.default_fill_rgba = other.default_fill_rgba
     m.default_stroke_width = other.default_stroke_width
     m.joint_type = other.joint_type
+    m.stroke_behind = other.stroke_behind   # GL's become sets it too, so restore! brings it back
     m.keys = copy(other.keys)      # the key travels with the data
     # So do the recorded occurrences (what `get_parts_by_tex` answers —
     # otherwise the parts would come back keyless), and the ancestors' key

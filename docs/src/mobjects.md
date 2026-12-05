@@ -43,6 +43,17 @@ set_opacity!(m, 0.5)                      # both opacities
 **A shape is born with `fill_opacity = 0`.** Setting only the colour changes
 nothing you can see; the opacity is the half people forget.
 
+The stroke is drawn over the fill. [`set_backstroke!`](@ref) — ManimGL's
+`set_backstroke`, `set_stroke!(m; color, width, behind = true)` — draws it
+UNDER the fill instead: on a filled shape only its outer half shows, and on
+text every glyph lies over every outline, the halo that keeps a label legible
+over a busy background.
+
+```julia
+label = TextMobject("x = 3")
+set_backstroke!(label; color = BLACK, width = 8)
+```
+
 Colour is a hex `String`, a `Colorant`, or a `Vec4f`. There is no colour type
 to construct, so `"#D147BD"` is as valid as [`BLUE`](@ref).
 

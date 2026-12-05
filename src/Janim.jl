@@ -238,7 +238,7 @@ export Point3f,   # the engine's point type (GeometryBasics)
     DEFAULT_MOBJECT_COLOR, DEFAULT_LIGHT_COLOR,
     # points, style and family
     get_points, set_points!, append_points!, clear_points!,
-    get_num_points, has_points, get_all_points, set_stroke!, set_fill!,
+    get_num_points, has_points, get_all_points, set_stroke!, set_backstroke!, set_fill!,
     set_style!, fade!, DEFAULT_STROKE_WIDTH,
     add!, remove!, get_family, tag,
     vmob,      # the base constructor IS the extension seam

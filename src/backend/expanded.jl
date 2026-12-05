@@ -3,7 +3,7 @@
 # the bit-for-bit mirrors, the row predicates, the batch key, the counters.
 #
 # `expanded_data` is a pure function of a mobject's rows and its gradient,
-# `_bits_equal` is a memcmp, a batch key is four fields. Nothing here names a
+# `_bits_equal` is a memcmp, a batch key is five fields. Nothing here names a
 # graphics API, which is why the file sits in `backend/` and not under
 # `backend/wgpu/`: it is the half of the renderer that another backend would
 # take as it is. The other half — the passes — lives in `backend/wgpu/`.
@@ -319,7 +319,7 @@ const _DISABLE_DRAW_BATCH = Ref(false)
 const _DRAW_RUNS = Ref(0)      # runs submitted (a run of one counts)
 const _DRAW_CALLS = Ref(0)     # draws issued by the passes (the composite quad is not one)
 
-_batch_key(m::VMobject) = (m.joint_type, m.fixed_in_frame, m.shading, m.depth_test)
+_batch_key(m::VMobject) = (m.joint_type, m.fixed_in_frame, m.shading, m.depth_test, m.stroke_behind)
 
 function _concat_expanded(datas)
     length(datas) == 1 && return datas[1]

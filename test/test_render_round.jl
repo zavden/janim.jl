@@ -89,9 +89,9 @@ function _rr_record(members)
 end
 
 "The run's draws as (kind, first curve, curves)."
-function _rr_draws(members; depth = false)
+function _rr_draws(members; depth = false, behind = false)
     cmds = Janim._run_commands!(Janim.DrawCmd[], _rr_record(members), 0, depth, 6, true,
-                                :stencil, :cover, Janim.WGPUBindGroup(C_NULL))
+                                :stencil, :cover, Janim.WGPUBindGroup(C_NULL); behind)
     return [(c.z_pass ? Symbol(c.kind, :_z) : c.kind, c.first, c.instances) for c in cmds]
 end
 
@@ -138,6 +138,42 @@ function _rr_text(s; fill = WHITE)
     set_fill!(t; color = fill, opacity = 1)
     set_stroke!(t; width = 0)
     return t
+end
+
+# ── 3 · set_backstroke! draws its stroke behind the fill (Janim.py 744576b) ─
+#
+# Janim.jl had no set_backstroke (the docstring of set_style! said so). In
+# ManimGL it is set_stroke(color, width, behind=True), drawn under the
+# mobject's own fill: a square's backstroke shows only its outer half, a
+# label's outline sits behind every glyph. `stroke_behind` is in the batch
+# key, and a behind run draws all of its strokes, then all of its fills.
+
+"`m` with its stroke on top and no fill: the outline a backstroke draws."
+function _rr_outline(m)
+    o = copy(m)
+    set_fill!(o; opacity = 0)
+    set_stroke!(o; behind = false)
+    return o
+end
+
+function _rr_unstroked(m)
+    u = copy(m)
+    set_stroke!(u; width = 0)
+    return u
+end
+
+"A square under a hand-made linear fill gradient (an SVG <linearGradient> gives the same): a gradient run of its own."
+function _rr_gradient_square()
+    square = Square(side_length = 3)
+    set_fill!(square; color = RED, opacity = 1)
+    ramp = Float32[]
+    for k in 1:Janim.RAMP_RESOLUTION
+        append!(ramp, k <= Janim.RAMP_RESOLUTION ÷ 2 ? (0.9f0, 0.2f0, 0.2f0, 1f0) : (0.2f0, 0.3f0, 0.9f0, 1f0))
+    end
+    n = length(square.points)
+    uv = [Janim.Vec2f((k - 1) / (n - 1), 0) for k in 1:n]
+    square.fill_gradient = Janim.FillGradient(:linear, uv, (0f0, 0f0), Int32(0), ramp, copy(square.fill_rgba))
+    return square
 end
 
 @testset "Render round" begin
@@ -275,6 +311,94 @@ end
         set_fill!(b; opacity = 0)                              # the later fill fades to nothing
         @test _rr_differ(_rr_frame(group), _rr_frame(copy(a), copy(b))) == 0
         set_fill!(b; opacity = 1)
+        @test _rr_differ(_rr_frame(group), _rr_frame(copy(a), copy(b))) == 0
+    end
+end
+
+@testset "backstroke: the stroke behind the fill (744576b)" begin
+    @testset "strokes drawn behind go before every fill of the run" begin
+        @test _rr_draws([(4, true, true), (5, true, true), (2, false, true)]; behind = true) == [
+            (:stroke, 10, 11),
+            (:stencil, 10, 4), (:cover, 10, 4),
+            (:stencil, 14, 5), (:cover, 14, 5),
+        ]
+    end
+
+    @testset "behind travels with copy, restore! and match_style!" begin
+        square = Square()
+        @test set_backstroke!(square; color = WHITE, width = 6) === square
+        @test square.stroke_behind && square.stroke_width[1] == 6
+        @test copy(square).stroke_behind
+        @test !Square().stroke_behind
+        plain = Square()
+        match_style!(plain, square)
+        @test plain.stroke_behind
+        other = Square()
+        save_state!(other)
+        set_stroke!(other; behind = true)
+        restore!(other)
+        @test !other.stroke_behind
+        group = VGroup(Square(), Square())
+        set_stroke!(group; behind = true)
+        @test all(m -> m.stroke_behind, get_family(group))
+        set_stroke!(group; behind = false)
+        @test !any(m -> m.stroke_behind, get_family(group))
+        @test Janim._batch_key(square) != Janim._batch_key(Square())
+    end
+
+    @testset "the backstroke lies under the fill (GPU)" begin
+        square = Square(side_length = 3)
+        set_fill!(square; color = RED, opacity = 1)
+        set_backstroke!(square; color = WHITE, width = 40)
+        image = _rr_frame(square)
+        # 0.1 inside the edge: the fill; 0.1 outside: the stroke
+        @test _rr_pixel(image, 1.4, 0.0) == _rr_pixel(_rr_frame(_rr_unstroked(square)), 0.0, 0.0)
+        @test _rr_pixel(image, 1.6, 0.0) == (0xff, 0xff, 0xff)
+        @test _rr_differ(image, _rr_frame(_rr_outline(square), _rr_unstroked(square))) == 0
+    end
+
+    @testset "a backstroke lies under a gradient fill (GPU)" begin
+        square = _rr_gradient_square()
+        set_backstroke!(square; color = WHITE, width = 40)
+        @test Janim.active_fill_gradient(square) !== nothing
+        @test _rr_differ(_rr_frame(square), _rr_frame(_rr_outline(square), _rr_unstroked(square))) == 0
+    end
+
+    @testset "a backstroked text keeps every glyph over every outline (GPU)" begin
+        text = _rr_text("ill")
+        set_backstroke!(text; color = BLUE, width = 16)
+        image = _rr_frame(text)
+        @test _rr_differ(image, _rr_frame(_rr_outline(text), _rr_unstroked(text))) == 0
+        @test _rr_differ(image, _rr_frame(_rr_unstroked(text))) > 0      # the outline shows
+    end
+
+    @testset "two backstroked members put both outlines behind both fills (GPU)" begin
+        a, b = _rr_overlapping()
+        set_stroke!(b; color = WHITE, width = 40)
+        group = VGroup(a, b)
+        set_stroke!(group; behind = true)
+        outlines = VGroup(copy(a), copy(b))
+        set_fill!(outlines; opacity = 0)
+        set_stroke!(outlines; behind = false)
+        fills = VGroup(copy(a), copy(b))
+        set_stroke!(fills; width = 0)
+        @test _rr_differ(_rr_frame(group), _rr_frame(outlines, fills)) == 0
+    end
+
+    @testset "behind switched between frames on one render VM (GPU)" begin
+        a, b = _rr_overlapping()
+        set_stroke!(b; color = YELLOW, width = 40)              # its left edge crosses A's fill
+        group = VGroup(a, b)
+        set_stroke!(a; behind = true)                           # one member behind: the run splits
+        @test _rr_differ(_rr_frame(group), _rr_frame(copy(a), copy(b))) == 0
+        @test _rr_differ(_rr_frame(a), _rr_frame(_rr_outline(a), _rr_unstroked(a))) == 0
+        set_stroke!(a; behind = false)
+        @test _rr_differ(_rr_frame(group), _rr_frame(copy(a), copy(b))) == 0
+        set_stroke!(group; behind = true)                       # the whole run, no array changes:
+        both = _rr_frame(group)                                 # both outlines behind both fills
+        @test _rr_differ(both, _rr_frame(_rr_outline(a), _rr_outline(b), _rr_unstroked(a), _rr_unstroked(b))) == 0
+        @test _rr_differ(both, _rr_frame(copy(a), copy(b))) > 0  # B's outline no longer over A
+        set_stroke!(group; behind = false)
         @test _rr_differ(_rr_frame(group), _rr_frame(copy(a), copy(b))) == 0
     end
 end

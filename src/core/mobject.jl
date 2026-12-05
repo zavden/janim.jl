@@ -217,6 +217,9 @@ mutable struct VMobject{S} <: Mobject
     # four come from manimlib's stroke shader — same codes, same default.
     # `:auto` is the default.
     joint_type::Symbol
+    # ManimGL's `stroke_behind`: the stroke goes UNDER the mobject's own fill
+    # (`set_backstroke!`, `set_stroke!(m; behind = true)`)
+    stroke_behind::Bool
 end
 
 # The tags whose PUBLIC constructor is not spelt like the tag.
@@ -294,7 +297,7 @@ function vmob(S::Symbol; color = nothing,
         Updater[], false, nothing, nothing,
         (0f0, 0f0, 0f0), false, false,
         key === nothing ? String[] : [String(key)], nothing, nothing,
-        nothing, Float64(z_index), joint_type,
+        nothing, Float64(z_index), joint_type, false,
     )
 end
 
@@ -784,7 +787,7 @@ end
 # opacity — including `FadeIn`, which fades by writing alphas. Gradients
 # depend on this, and so does the per-fragment gradient surviving a fade.
 """
-    set_stroke!(m; color, opacity, width, recurse = true)
+    set_stroke!(m; color, opacity, width, behind, recurse = true)
 
 Paint the outline. Every argument is a KEYWORD and every one is optional, so
 each call says which part of the style it is changing:
@@ -804,9 +807,16 @@ Omitting `color` is not the same as passing the current one: with `color =
 nothing` the per-point rows KEEP their own colours and only the alpha moves,
 which is what lets a gradient survive a fade. Recurses into the family unless
 you say `recurse = false`.
+
+`behind = true` draws the stroke UNDER the fill instead of over it, as
+ManimGL's `stroke_behind` (see [`set_backstroke!`](@ref)): the strokes of a
+stretch of consecutive members drawn so go first, then their fills, so a
+text's outline sits behind every one of its glyphs. `behind = false` puts it
+back on top; `nothing`, the default, leaves it as it is. Under a depth test
+the z-buffer decides and `behind` changes nothing.
 """
 function set_stroke!(m::VMobject; color = nothing, opacity = nothing,
-                     width = nothing, recurse::Bool = true)
+                     width = nothing, behind::Union{Nothing,Bool} = nothing, recurse::Bool = true)
     for mob in (recurse ? get_family(m) : Mobject[m])
         mob isa VMobject || continue
         if _is_color_list(color) || _is_list(opacity)      # a gradient along the path
@@ -827,9 +837,32 @@ function set_stroke!(m::VMobject; color = nothing, opacity = nothing,
             fill!(mob.stroke_width, Float32(width))
             mob.default_stroke_width = Float32(width)
         end
+        behind === nothing || (mob.stroke_behind = behind)
     end
     return m
 end
+
+"""
+    set_backstroke!(m; color = BLACK, width = 3, recurse = true) → m
+
+GL's `set_backstroke`, `set_stroke!(m; color, width, behind = true)`: an
+outline drawn BEHIND the fill, the halo that keeps a label legible over a
+busy background.
+
+```julia
+label = TextMobject("x = 3")
+set_backstroke!(label; color = BLACK, width = 8)
+```
+
+The stroke sits under the mobject's own fill, so only its outer half shows on
+a filled shape, and on text every glyph lies over every outline (the
+consecutive members drawn behind draw all their strokes, then all their
+fills, as ManimGL draws a string). It travels with `copy`, `become!` (so
+`restore!`) and [`match_style!`](@ref); `set_stroke!(m; behind = false)` puts
+the stroke back on top.
+"""
+set_backstroke!(m::Mobject; color = BLACK, width::Real = 3, recurse::Bool = true) =
+    set_stroke!(m; color, width, behind = true, recurse)
 
 """
     set_fill!(m; color, opacity, recurse = true)
@@ -914,11 +947,8 @@ It is [`set_fill!`](@ref) + [`set_stroke!`](@ref) over the family, which is how
 GL builds it too — the value is having ONE call for a style block copied out of
 a `.py`, not a new mechanism.
 
-GL's `set_backstroke` is NOT here: it asks for the stroke to be drawn BEHIND
-the fill, and this renderer has no such pass (there is no `stroke_behind` in
-`backend/gl/`). Faking it with a copy would put a second mobject in the family,
-which is a different thing to animate — so it stays out, named in
-`docs/divergences.md`.
+GL's `set_backstroke` is [`set_backstroke!`](@ref): the stroke drawn BEHIND
+the fill (`set_stroke!(m; behind = true)`).
 """
 function set_style!(m::VMobject; fill_color = nothing, fill_opacity = nothing,
                     stroke_color = nothing, stroke_opacity = nothing,

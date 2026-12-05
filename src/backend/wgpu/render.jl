@@ -203,7 +203,7 @@ _push_cmd!(rv::GPURenderVM, kind, depth, z_pass, block, rec, vertices, instances
     push!(rv.cmds, DrawCmd(kind, depth, z_pass, block, rec, vertices, instances, tex))
 
 """
-    _run_commands!(cmds, rec, block, depth, vertices, draw_fill, count_kind, cover_kind, tex)
+    _run_commands!(cmds, rec, block, depth, vertices, draw_fill, count_kind, cover_kind, tex; behind = false)
 
 The draws of one run, in the order of its members: each member's fill (its
 count and its cover, two draws over that member's curves), then its stroke,
@@ -219,20 +219,27 @@ out first, then that fill. A run where no stroke comes before a fill — text
 by lines — keeps the one stroke draw after all its fills that it always
 had.
 
-`draw_fill` false leaves the fills out (a gradient run faded to nothing).
+`behind` (`set_backstroke!`, `set_stroke!(m; behind = true)`; a run is
+homogeneous in it, it is in the batch key): every stroke of the run, then
+every fill. The run is the stretch of consecutive members drawn that way,
+so a text's outline goes behind all of its glyphs, as ManimGL draws a
+string. `draw_fill` false leaves the fills out (a gradient run faded to
+nothing).
 `depth`: the depth-tested member, alone in its run, keeps fill, z prepass,
 stroke. `rec` is the run's record (or anything with its `base`, `n`,
 `offsets`, `counts`, `fills` and `strokes`); `first` of every command is its
 first curve in the vertex arena.
 """
 function _run_commands!(cmds::Vector{DrawCmd}, rec, block::Int, depth::Bool, vertices::Int,
-                        draw_fill::Bool, count_kind::Symbol, cover_kind::Symbol, tex::WGPUBindGroup)
+                        draw_fill::Bool, count_kind::Symbol, cover_kind::Symbol, tex::WGPUBindGroup;
+                        behind::Bool = false)
     strokes = any(rec.strokes)
     fills = draw_fill && any(rec.fills)
-    if !(fills && strokes)
-        # nothing to interleave: the fills, then one stroke draw
+    if behind || !(fills && strokes)
+        # nothing to interleave: one stroke draw before (behind) or after the fills
+        behind && strokes && _stroke_cmd!(cmds, rec, block, depth, vertices, 0, rec.n)
         fills && _fill_cmds!(cmds, rec, eachindex(rec.fills), block, depth, count_kind, cover_kind, tex)
-        strokes && _stroke_cmd!(cmds, rec, block, depth, vertices, 0, rec.n)
+        strokes && !behind && _stroke_cmd!(cmds, rec, block, depth, vertices, 0, rec.n)
         return cmds
     end
     start = 0
@@ -280,7 +287,8 @@ end
 One run: its record brought up to date (the data lives in the run's span
 and is only expanded and uploaded for the members whose rows changed), its
 mobject block staged, and its draws listed by `_run_commands!` — member by
-member, each fill before its stroke.
+member, each fill before its stroke, or every stroke first when the run's
+strokes go behind its fills.
 """
 function _draw_run!(rv::GPURenderVM, run, cam_u; grad::Union{Nothing,FillGradient} = nothing)
     first = run[1]
@@ -309,9 +317,11 @@ function _draw_run!(rv::GPURenderVM, run, cam_u; grad::Union{Nothing,FillGradien
         vertices = 6 * (S - 1)
     end
     tex = draw_fill && grad !== nothing ? _ensure_ramp!(rv, grad.ramp) : WGPUBindGroup(C_NULL)
+    # under a depth test the z-buffer decides which side of the fill a stroke lies
     _run_commands!(rv.cmds, rec, block, first.depth_test, vertices, draw_fill,
                    grad === nothing ? :stencil : :stencil_grad,
-                   grad === nothing ? :cover : :cover_grad, tex)
+                   grad === nothing ? :cover : :cover_grad, tex;
+                   behind = first.stroke_behind && !first.depth_test)
     return rv
 end
 
