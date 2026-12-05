@@ -639,12 +639,97 @@ function _note_data_changed!(m::VMobject)
     return m
 end
 
+# ── how every point entry reads its points ──────────────────────────────
+#
+# One rule for every entry that takes points (set_points!, append_points!,
+# set_points_as_corners!, set_anchors_and_handles!, add_subpath!, a mesh's
+# and a cloud's set_points!): points are (x, y, z). A collection of points
+# (Point3f, tuples, vectors of three), one bare point, a flat list of
+# coordinates whose length is a multiple of 3, or a matrix read ROW by row
+# whose width is a multiple of 3 (rows of (x, y, z), or of whole points).
+# Anything else is refused on the caller's line. Before, a flat list or a
+# matrix went through `Point3f(number)`, which fills all three components
+# with that number: three corners became nine points on the diagonal, and a
+# bare Point3f became three points. Janim.py reads them the same way
+# (`point_rows`, its 27cfa43).
+
+const _XY_HINT = "give 2-D points a z first: [Point3f(x, y, 0) for (x, y) in xy]"
+
+_rows_error(what) = ArgumentError("points are rows of (x, y, z), got $what; " * _XY_HINT)
+
+"One point of three components, or the error that says what points are."
+_point3(p::Point3f) = p
+function _point3(p)
+    (p isa Union{AbstractVector,Tuple} && length(p) == 3) ||
+        throw(_rows_error("a point of $(p isa Union{AbstractVector,Tuple} ? length(p) : 1) component(s)"))
+    return Point3f(p)
+end
+
+"Coordinates in a row, x y z x y z …: a multiple of 3 of them (one bare point is 3)."
+function _flat_rows(xs)
+    length(xs) % 3 == 0 || throw(_rows_error("a flat list of $(length(xs)) numbers"))
+    return Point3f[Point3f(xs[3k-2], xs[3k-1], xs[3k]) for k in 1:length(xs) ÷ 3]
+end
+
+"""
+    _point_rows(pts) → the points, each of three components
+
+The reader every point entry goes through (see the note above). A
+collection of `Point3f` (or of any 3-vector type) comes back as it is, with
+nothing copied, so the hot paths that hand over their own vectors pay
+nothing; anything else is converted, and refused if it is not points.
+"""
+_point_rows(pts::AbstractVector{<:Real}) = _flat_rows(pts)
+_point_rows(pts::Tuple{Vararg{Real}}) = _flat_rows(pts)
+function _point_rows(pts::AbstractMatrix{<:Real})
+    rows, width = size(pts)
+    width % 3 == 0 || throw(_rows_error("a $(rows)×$(width) matrix"))
+    return Point3f[
+        Point3f(pts[i, 3k-2], pts[i, 3k-1], pts[i, 3k])
+        for i in 1:rows for k in 1:width ÷ 3
+    ]
+end
+_point_rows(pts::AbstractMatrix) = throw(_rows_error("a matrix of $(eltype(pts))"))
+_point_rows(pts) = eltype(pts) <: StaticVector{3} ? pts : Point3f[_point3(p) for p in pts]
+
+"""
+A path's points are anchor, handle, anchor, …: 2k + 1 for k curves, or none
+(ManimGL asserts it in `VMobject.set_points`). An even count ends on a handle
+with no anchor after it, which nothing can draw; it is refused where it is
+set instead of reaching the renderer.
+"""
+function _check_path_count(n::Int)
+    (n == 0 || isodd(n)) && return nothing
+    throw(ArgumentError(
+        "a path's points are anchor, handle, anchor, …: 2k + 1 for k curves, " *
+        "or none; got $n. Chaining pieces? Keep each junction once (drop the " *
+        "first point of every piece after the first: get_points(piece)[2:end]). " *
+        "Straight segments through these points? set_points_as_corners!(m, points)"))
+end
+
+"""
+    set_points!(m, points)
+
+Replace the points of `m`, growing or trimming the style rows to match (new
+rows repeat the last one, or the factory style if there was none).
+
+A path's points are anchor, handle, anchor, …: `2k + 1` for `k` curves, or
+none; an even count is refused here, on your line (ManimGL asserts the same).
+To stack pieces keep each junction once — `[get_points(a); get_points(b)[2:end]]`
+— and for straight segments through some points use
+[`set_points_as_corners!`](@ref). Points are `(x, y, z)`: a vector of
+`Point3f` or of 3-tuples, a flat list of coordinates, or a matrix read row by
+row; 2-D points are refused rather than guessed.
+"""
 function set_points!(m::VMobject, pts)
-    resize!(m.points, length(pts))
-    @inbounds for (i, p) in enumerate(pts)
-        m.points[i] = Point3f(p)
+    rows = _point_rows(pts)
+    n = length(rows)
+    _check_path_count(n)
+    resize!(m.points, n)
+    @inbounds for (i, p) in enumerate(rows)
+        m.points[i] = _point3(p)
     end
-    _resize_style!(m, length(pts))
+    _resize_style!(m, n)
     _note_data_changed!(m)
 end
 
@@ -656,15 +741,19 @@ Add `pts` after the points `m` already has, growing the style arrays to match
 
 This is the raw route. The path builders — [`add_line_to!`](@ref),
 [`add_quadratic_bezier_to!`](@ref), [`add_arc_to!`](@ref) — are the ones that
-keep the `a, h, a` layout consistent for you.
+keep the `a, h, a` layout consistent for you. The count it leaves must be odd
+(or zero), as [`set_points!`](@ref) asks: after an anchor, points come in
+(handle, anchor) pairs.
 """
 function append_points!(m::VMobject, pts)
+    rows = _point_rows(pts)
     n = length(m.points)
-    resize!(m.points, n + length(pts))
-    @inbounds for (i, p) in enumerate(pts)
-        m.points[n+i] = Point3f(p)
+    _check_path_count(n + length(rows))
+    resize!(m.points, n + length(rows))
+    @inbounds for (i, p) in enumerate(rows)
+        m.points[n+i] = _point3(p)
     end
-    _resize_style!(m, n + length(pts))
+    _resize_style!(m, n + length(rows))
     _note_data_changed!(m)
 end
 

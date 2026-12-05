@@ -17,6 +17,8 @@ each handle at the midpoint) and for a smooth curve through given points,
 [`set_points_smoothly!`](@ref).
 """
 function set_anchors_and_handles!(m::VMobject, anchors, handles)
+    # points are (x, y, z): a 2-D list is refused, not reshaped (mobject.jl)
+    anchors, handles = _point_rows(anchors), _point_rows(handles)
     isempty(anchors) && return clear_points!(m)
     length(anchors) == length(handles) + 1 || throw(ArgumentError(
         "n+1 anchors are needed for n handles " *
@@ -29,7 +31,7 @@ end
 
 "A polyline as degenerate béziers: each handle is the midpoint of its side."
 function set_points_as_corners!(m::VMobject, corners)
-    anchors = Point3f.(corners)
+    anchors = Point3f[_point3(p) for p in _point_rows(corners)]
     handles = [(anchors[i] + anchors[i+1]) / 2 for i in 1:length(anchors)-1]
     set_anchors_and_handles!(m, anchors, handles)
 end

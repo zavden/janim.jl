@@ -432,7 +432,8 @@ guard). The arithmetic is written in the same order as Janim.py's, so the two
 give the same table.
 """
 function arc_length_table(points::AbstractVector)
-    count = length(points) ÷ 2
+    # (n - 1) ÷ 2 curves, as the renderer counts them: a trailing handle adds none
+    count = max((length(points) - 1) ÷ 2, 0)
     table = zeros(Float64, count * _ARC_SAMPLES + 1)
     total = 0.0
     for curve in 0:count-1

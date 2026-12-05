@@ -198,7 +198,7 @@ contour instead of two pieces with a seam.
 """
 function add_subpath!(m::VMobject, pts)
     isempty(pts) && return m
-    P = Point3f[Point3f(p) for p in pts]
+    P = Point3f[_point3(p) for p in _point_rows(pts)]
     has_points(m) || return set_points!(m, P)
     all(abs.(P[1] - m.points[end]) .<= _POINT_ATOL) || start_new_path!(m, P[1])
     append_points!(m, P[2:end])

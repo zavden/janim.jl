@@ -4,7 +4,7 @@
 # f32 data).
 
 using LinearAlgebra: normalize, norm, cross, dot
-using StaticArrays: SMatrix, SVector
+using StaticArrays: SMatrix, SVector, StaticVector
 
 """
     rotation_matrix(angle, axis) → SMatrix{3,3,Float64}

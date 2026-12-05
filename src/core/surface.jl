@@ -889,6 +889,7 @@ different count needs a new `Surface(f; resolution = …)`: the mesh and the
 normals come from the sampling.
 """
 function set_points!(s::Surface, pts)
+    pts = _point_rows(pts)            # rows of (x, y, z), as every point entry
     n = length(pts)
     n == length(s.points) || throw(ArgumentError(
         "set_points!(::Surface): $n points for a mesh of $(length(s.points)) " *
