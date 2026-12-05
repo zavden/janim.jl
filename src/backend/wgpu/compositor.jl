@@ -1053,9 +1053,7 @@ end
 
 "The checks a layer has to pass before it is composed: a known blend, and a matte that names a mode and has a layer above it."
 function _check_layer(layer::Layer, i::Int, n::Int)
-    haskey(_BLEND_MODES, layer.blend) || throw(ArgumentError(
-        "unknown blend mode :$(layer.blend) — use one of " *
-        join(":" .* String.(sort(collect(keys(_BLEND_MODES)))), ", ")))
+    _check_blend(layer.blend)                 # again: a blend changed after the layer was built
     layer.matte === nothing && return nothing
     i + 1 <= n || throw(ArgumentError(
         "matte=:$(layer.matte) with no layer above it — the matte is the " *

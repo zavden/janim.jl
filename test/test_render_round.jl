@@ -1126,4 +1126,30 @@ end
     end
 end
 
+@testset "blend modes: an unknown one fails when the Layer is built (af5f727)" begin
+    # Layer(square; blend = :lighten) was accepted and the error came at the
+    # first frame, from the draw-time check, far from the line that wrote it
+    for blend in (:lighten, :Add, "add", nothing, [:add])
+        err = try
+            Layer(Square(); blend)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test err isa ArgumentError && all(m -> occursin(":$m", err.msg), keys(Janim._BLEND_MODES))
+        @test_throws ArgumentError Layer(Composition(Layer(Square())); blend)
+    end
+    for blend in keys(Janim._BLEND_MODES)
+        @test Layer(Square(); blend).blend === blend
+    end
+    # an adjustment layer keeps its own message
+    err = try
+        Layer(; effects = [], blend = :add)
+    catch e
+        e
+    end
+    @test err isa ArgumentError && occursin("adjustment layer", err.msg)
+end
+
 end # Render round

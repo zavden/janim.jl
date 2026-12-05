@@ -47,7 +47,9 @@ Layer(comp; …)        # a nested Composition: a precomp
 
 Blend modes: `:normal`, `:add`, `:multiply`, `:screen`, `:overlay` — the W3C
 definitions. `:add` is the one that makes light behave like light instead of
-like paint.
+like paint. Any other `blend` (`:lighten`, `"add"`, `nothing`) is an
+`ArgumentError` that lists the five, raised when the `Layer` is built rather
+than at the first frame.
 
 A `Layer` with no mobjects is an empty one, useful as a ground. A `Layer`
 holding a [`Composition`](@ref) is a precomp, which is why the default

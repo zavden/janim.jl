@@ -189,7 +189,8 @@ _validate_layer_camera(x) = throw(ArgumentError(
     Layer(mobjects...; blend=:normal, opacity=1.0, effects=[], mask=nothing,
           matte=nothing, camera=nothing, window=nothing)
 
-Modes: :normal, :add, :multiply, :screen, :overlay. With no mobjects it is an
+Modes: :normal, :add, :multiply, :screen, :overlay; any other `blend` is an
+`ArgumentError` here, where the layer is built. With no mobjects it is an
 **adjustment layer** (its effects apply to whatever is composited below) and
 it carries nothing but `effects`: a `mask`, an `opacity`, a `blend`, a
 `matte`, a `camera` or a `window` on it is an `ArgumentError`.
@@ -217,7 +218,7 @@ Composition(Layer(world),
             Layer(display))                 # the border on top
 ```
 """
-function Layer(mobs::Mobject...; blend::Symbol = :normal, opacity::Real = 1.0,
+function Layer(mobs::Mobject...; blend = :normal, opacity::Real = 1.0,
                effects = Any[], mask::Union{Nothing,Mask} = nothing,
                matte::Union{Nothing,Symbol} = nothing,
                camera = nothing, window::Union{Nothing,Mobject} = nothing)
@@ -225,7 +226,8 @@ function Layer(mobs::Mobject...; blend::Symbol = :normal, opacity::Real = 1.0,
     isempty(mobs) && (camera !== nothing || window !== nothing) && throw(ArgumentError(
         "an adjustment layer (no content) cannot carry a camera or a window — " *
         "its effects apply to whatever is already composited below"))
-    isempty(mobs) && _check_adjustment(mask, opacity, blend, matte)
+    # an adjustment layer keeps its own message; a content layer checks its blend
+    isempty(mobs) ? _check_adjustment(mask, opacity, blend, matte) : _check_blend(blend)
     Layer(isempty(mobs) ? nothing : collect(Mobject, mobs),
           blend, Float64(opacity), collect(Any, effects), mask, matte,
           camera, window)
@@ -279,11 +281,12 @@ Composition(layers::Layer...; background = (0, 0, 0, 0)) =
     Composition(collect(layers), Float32.(Tuple(background)))
 
 "Precomp: a nested Composition as a layer's content."
-function Layer(comp::Composition; blend::Symbol = :normal, opacity::Real = 1.0,
+function Layer(comp::Composition; blend = :normal, opacity::Real = 1.0,
                effects = Any[], mask::Union{Nothing,Mask} = nothing,
                matte::Union{Nothing,Symbol} = nothing,
                camera = nothing, window::Union{Nothing,Mobject} = nothing)
     _validate_layer_camera(camera)
+    _check_blend(blend)
     Layer(comp, blend, Float64(opacity), collect(Any, effects), mask, matte,
           camera, window)
 end
@@ -307,6 +310,19 @@ end
 
 const _BLEND_MODES = Dict{Symbol,Int32}(:normal => 0, :add => 1, :multiply => 2,
                                   :screen => 3, :overlay => 4)
+
+"""
+The blend check, when the Layer is built and again before a frame (a blend
+changed afterwards): a Symbol among the five modes, or an `ArgumentError`
+that lists them — not an error at the first frame, far from the line that
+wrote it.
+"""
+function _check_blend(blend)
+    (blend isa Symbol && haskey(_BLEND_MODES, blend)) && return nothing
+    throw(ArgumentError(
+        "unknown blend mode $(repr(blend)) — use one of " *
+        join(":" .* String.(sort(collect(keys(_BLEND_MODES)))), ", ")))
+end
 
 _sigma_px(cg, σ::Float64, in_pixels::Bool) =                # any compositor with a `ppu`
     in_pixels ? σ : σ * cg.ppu

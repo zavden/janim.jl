@@ -610,7 +610,9 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   positive CRT roll moves the picture DOWN; noise and pixel grids sit on the
   texture's pixels. Layer(content; matte = :alpha|:luma|:alpha_inv|:luma_inv)
   consumes the NEXT layer as coverage: its whole picture (content or precomp,
-  camera, effects, window, mask), not its opacity or blend.
+  camera, effects, window, mask), not its opacity or blend. blend is one of
+  :normal, :add, :multiply, :screen, :overlay; anything else is an
+  ArgumentError listing them when the Layer is built.
 - A camera per layer: Layer(world; camera = zoom, window = display) —
   zoom = CameraFrame() aimed with move_to!/set_frame_height!/reorient!,
   display a mobject whose projected bbox places the picture (central crop to
