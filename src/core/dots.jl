@@ -249,12 +249,16 @@ A cloud has no outline. A call that draws none — an opacity alone, a width of
 that asks for a visible outline — a width above 0, or a colour without
 `width = 0` — is an error that says how to colour and size the dots. A
 `Group` hands a visible stroke to its other members and skips its clouds.
+`behind` is accepted and changes nothing (there is no outline to put behind
+the dots), so `set_stroke!(group; opacity = 0, behind = true)` reaches a
+group that holds a cloud, as it does in Janim.py.
 """
 function set_stroke!(
     m::DotCloud;
     color = nothing,
     width = nothing,
     opacity = nothing,
+    behind = nothing,
     recurse::Bool = true,
 )
     _asks_visible_stroke(color, width) && throw(ArgumentError(

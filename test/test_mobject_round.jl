@@ -353,6 +353,10 @@ end
     set_stroke!(cloud; opacity = 0)
     set_stroke!(cloud; width = 0)
     set_stroke!(cloud; color = BLACK, width = 0, opacity = 0)
+    set_stroke!(cloud; opacity = 0, behind = true)
+    @test cloud.rgba == before
+    # a group with a cloud takes an invisible stroke that says behind (set_backstroke!'s keyword)
+    @test set_stroke!(Group(Square(), cloud); opacity = 0, behind = true) isa Group
     @test cloud.rgba == before
     # a Group hands a visible stroke to its paths and skips the cloud
     sq = Square()
