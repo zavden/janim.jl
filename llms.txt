@@ -439,6 +439,13 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   re-stamp the factory style).
 - Text: Tex(formula; via=:math|:latex|:typst, font_size=48), TextMobject(s; font,
   t2c=Dict("word"=>YELLOW, 2:5=>RED), t2w=Dict("word"=>:bold)).
+- Numbers: DecimalNumber(x; num_decimal_places=2, unit, include_sign,
+  edge_to_fix=LEFT, font, t2c, t2w, fill_color, stroke_width, joint_type,
+  z_index…) and IntegerMobject(n). set_value!/set_number! rebuild the digits
+  with the glyph keywords the number was made with (its font, t2w, t2c and
+  style), keep the first glyph's current style (t2c's colours win over it),
+  give new glyphs its z_index and joint type, keep the left edge
+  (`edge_to_fix = ORIGIN` re-centres) and keep the number's keys.
 - Addressing a formula: Tex(f; isolate=["x^2"]) then tex["x^2"]; t2c=Dict("x"=>RED)
   colours the parts; Tex("f(","x",")","+h") joins with spaces and isolates each
   argument (manimgl). Works on :math (every glyph knows its character) and on

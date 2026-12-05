@@ -587,9 +587,15 @@ end
 
 """
     DecimalNumber(value; num_decimal_places=2, size=1.0, color=WHITE,
-                  include_sign=false, unit=nothing)
+                  include_sign=false, unit=nothing, edge_to_fix=LEFT,
+                  font, t2c, t2w, fill_color, fill_opacity, stroke_color,
+                  stroke_opacity, stroke_width, joint_type, z_index)
 
 The number as a text mobject, built with the same pipeline as `TextMobject`.
+The glyph keywords — `font`, `t2c`, `t2w` and the style ones — are
+[`TextMobject`](@ref)'s, and every rebuild hands them again (GL's
+`text_config` and style keywords): a number in Liberation Serif stays in it,
+`t2c = Dict("-" => RED)` keeps every minus red.
 
     counter = DecimalNumber(0.0; num_decimal_places = 1)
     add_updater!(counter, m -> set_number!(m, get_value(vt)))
@@ -621,15 +627,35 @@ mutable struct DecimalNumber <: Mobject
     unit::Union{Nothing,String}
     edge_to_fix::Point3f            # which edge survives a rebuild (GL numbers.py:51)
     integer::Bool                   # reads back as an Int (GL's `Integer`)
+    glyph_kw::NamedTuple            # what TextMobject was given for the glyphs, given again
     parents::Vector{Mobject}        # the node contract (the glyphs live in `group`)
 end
 # the old-arity constructor links the number as the parent of its glyphs
 # (wrappers.jl), so an invalidation climbs group → number → the real parent
-DecimalNumber(g::VMobject, value, places, size, color, include_sign, unit,
-              edge_to_fix = LEFT, integer::Bool = false) =
-    _link_wrapper!(DecimalNumber(g, Float64(value), Int(places), Float64(size),
-                                 color, Bool(include_sign), unit,
-                                 Point3f(edge_to_fix), integer, Mobject[]))
+DecimalNumber(
+    g::VMobject,
+    value,
+    places,
+    size,
+    color,
+    include_sign,
+    unit,
+    edge_to_fix = LEFT,
+    integer::Bool = false,
+    glyph_kw::NamedTuple = (;),
+) = _link_wrapper!(DecimalNumber(
+    g,
+    Float64(value),
+    Int(places),
+    Float64(size),
+    color,
+    Bool(include_sign),
+    unit,
+    Point3f(edge_to_fix),
+    integer,
+    glyph_kw,
+    Mobject[],
+))
 
 function _decimal_string(x::Real, places::Int, include_sign::Bool,
                          unit::Union{Nothing,String})
@@ -667,17 +693,18 @@ _whole(x::Real) = abs(x) < 9.0e18 ? round(Int, x) : BigInt(round(x))
 _tex_unit(unit) = unit !== nothing && (occursin('\\', unit) || startswith(unit, '^'))
 
 """
-    _decimal_glyphs(txt, unit, size, color) → VMobject
+    _decimal_glyphs(txt, unit, size, color; glyph_kw...) → VMobject
 
-The glyphs of a number: `txt` through `TextMobject`, and a Tex unit (see
-`_tex_unit`) as glyphs of its own, appended flat to the digits' group. GL's placement (`numbers.py:107-118`): right after the
+The glyphs of a number: `txt` through `TextMobject` (with the number's glyph
+keywords), and a Tex unit (see `_tex_unit`) as glyphs of its own, appended
+flat to the digits' group. GL's placement (`numbers.py:107-118`): right after the
 last digit, bottom to bottom, and a `^…` unit then lifted to the digits'
 top, GL's `digit_buff` (0.001 × font_size) before it; the whole number
 centred, unit included, as GL's `arrange` leaves it.
 A plain unit is already in `txt`, and nothing else happens to it.
 """
-function _decimal_glyphs(txt::AbstractString, unit, size::Real, color)
-    g = TextMobject(txt; size, color)
+function _decimal_glyphs(txt::AbstractString, unit, size::Real, color; glyph_kw...)
+    g = TextMobject(txt; size, color, glyph_kw...)
     _tex_unit(unit) || return g
     sup = startswith(unit, '^')
     # GL's `Tex(unit)` at the number's font_size: `size` is TextMobject's
@@ -702,19 +729,40 @@ function _decimal_glyphs(txt::AbstractString, unit, size::Real, color)
     return g
 end
 
+# The keywords the glyphs are built with, kept and handed again by every
+# rebuild (Janim.py's _GLYPH_KEYWORDS, its 303cb85)
+const _DECIMAL_GLYPH_KEYWORDS = (
+    :font,
+    :t2c,
+    :t2w,
+    :fill_color,
+    :fill_opacity,
+    :stroke_color,
+    :stroke_opacity,
+    :stroke_width,
+    :joint_type,
+    :z_index,
+)
+
 function DecimalNumber(value::Real = 0.0; num_decimal_places::Int = 2,
                        size = nothing, font_size = nothing, color = WHITE,
                        include_sign::Bool = false,
                        unit::Union{Nothing,String} = nothing,
-                       edge_to_fix = LEFT, integer::Bool = false)
+                       edge_to_fix = LEFT, integer::Bool = false, glyph_kw...)
+    for k in keys(glyph_kw)
+        k in _DECIMAL_GLYPH_KEYWORDS || throw(ArgumentError(
+            "DecimalNumber does not take `$k`; its glyph keywords are " *
+            join(_DECIMAL_GLYPH_KEYWORDS, ", ")))
+    end
+    kw = values(glyph_kw)
     # It draws with TextMobject, so it takes TextMobject's
     # calibration — resolved HERE and stored, because `set_number!` rebuilds
     # the glyphs from `d.size` on every digit change.
     size = _text_size(size, font_size, _GL_SIZE.text, "DecimalNumber")
     txt = _decimal_string(value, num_decimal_places, include_sign, unit)
-    g = _decimal_glyphs(txt, unit, size, color)
+    g = _decimal_glyphs(txt, unit, size, color; kw...)
     return DecimalNumber(g, Float64(value), num_decimal_places, Float64(size),
-                         color, include_sign, unit, edge_to_fix, integer)
+                         color, include_sign, unit, edge_to_fix, integer, kw)
 end
 
 """
@@ -754,7 +802,16 @@ has no ceiling, whereas `round(Int, 1e19)` would throw.
 """
 get_value(d::DecimalNumber) = d.integer ? _whole(d.value) : d.value
 
-"Rebuild the glyphs for a new value, keeping `edge_to_fix` where it was."
+"""
+Rebuild the glyphs for a new value as the constructor built them: the same
+glyph keywords (font, t2c, t2w, style), `edge_to_fix` where it was.
+
+The style of the first glyph carries over (a `set_color!` or a fade made
+since); with `t2c` it is read from the first glyph `t2c` does not colour, and
+the characters `t2c` names keep its colours in every new string. When the
+glyph count changes, the new glyphs take the first glyph's `z_index` and
+joint type.
+"""
 function set_number!(d::DecimalNumber, x::Real)
     old = d.group
     # GL numbers.py:208-211: read the edge BEFORE the rebuild and put the
@@ -767,21 +824,86 @@ function set_number!(d::DecimalNumber, x::Real)
     # number set to opacity 0 stays at 0 when an updater changes a digit
     ref = _first_with_points(old)
     txt = _decimal_string(x, d.num_decimal_places, d.include_sign, d.unit)
-    fresh = _decimal_glyphs(txt, d.unit, d.size, d.color) 
-    ref === nothing || match_style!(fresh, ref)
+    fresh = _decimal_glyphs(txt, d.unit, d.size, d.color; d.glyph_kw...)
+    t2c = get(d.glyph_kw, :t2c, nothing)
+    if ref !== nothing && t2c !== nothing
+        _carry_style_keeping_t2c!(fresh, txt, old, d, t2c)
+    elseif ref !== nothing
+        match_style!(fresh, ref)
+    end
     move_to!(fresh, anchor; aligned_edge = d.edge_to_fix)
     # the group's OWN keys say what the number is (a table's "(i,j)"), not
     # what it reads: `become!` carries the fresh group's keys, none, so they
     # are set again or a counter in a table would stop being its cell
     isempty(old.keys) || set_key!(fresh, old.keys...)
+    regrown = length(old.submobjects) != length(fresh.submobjects)
     become!(old, fresh)
     for sub in get_family(old)
         sub isa VMobject || continue
         sub.fixed_in_frame = old.fixed_in_frame
         sub.depth_test = old.depth_test
+        # become! hands over fresh glyphs when the count changes: they take the
+        # first glyph's draw order and corners, as the old ones had them
+        if regrown && ref !== nothing && sub !== old
+            sub.z_index = ref.z_index
+            sub.joint_type = ref.joint_type
+        end
     end
     d.value = Float64(x)
     return d
+end
+
+"""
+The indices of the glyph children whose characters a `t2c` key names
+(Janim.py's `_t2c_children`). A space makes no glyph, so the characters and
+the children (each keyed by its character) are walked side by side.
+"""
+function _t2c_children(txt::AbstractString, t2c, children)
+    chars = collect(txt)
+    named = Set{Int}()
+    for (pattern, _) in _t2c_pairs(t2c), range in _text_ranges(pattern, chars), i in range
+        push!(named, i)
+    end
+    indices = Int[]
+    child = 1
+    for (i, ch) in enumerate(chars)
+        child <= length(children) || break
+        if string(ch) in children[child].keys
+            i in named && push!(indices, child)
+            child += 1
+        end
+    end
+    return indices
+end
+
+# The restyle is read from the first glyph t2c does not colour (without one
+# there is nothing to read it from, and the new glyphs keep the
+# constructor's style); t2c's colours go back on top, the carried opacity
+# and width staying.
+function _carry_style_keeping_t2c!(fresh, txt, old, d::DecimalNumber, t2c)
+    old_txt = _decimal_string(d.value, d.num_decimal_places, d.include_sign, d.unit)
+    named = _t2c_children(old_txt, t2c, old.submobjects)
+    source = nothing
+    for (i, child) in enumerate(old.submobjects)
+        (i in named || !(child isa VMobject) || !has_points(child)) && continue
+        source = child
+        break
+    end
+    source === nothing && return fresh
+    coloured = [fresh.submobjects[i] for i in _t2c_children(txt, t2c, fresh.submobjects)]
+    saved = [
+        (copy(c.fill_rgba), copy(c.stroke_rgba), c.default_fill_rgba, c.default_stroke_rgba)
+        for c in coloured
+    ]
+    match_style!(fresh, source)
+    rgb_of(to, from) = Vec4f(from[1], from[2], from[3], to[4])
+    for (c, (fills, strokes, dfill, dstroke)) in zip(coloured, saved)
+        c.fill_rgba .= rgb_of.(c.fill_rgba, fills)
+        c.stroke_rgba .= rgb_of.(c.stroke_rgba, strokes)
+        c.default_fill_rgba = rgb_of(c.default_fill_rgba, dfill)
+        c.default_stroke_rgba = rgb_of(c.default_stroke_rgba, dstroke)
+    end
+    return fresh
 end
 
 "The first family member with points — where GL reads the style to keep."
@@ -811,7 +933,7 @@ increment_value!(d::DecimalNumber, dx::Real) = set_number!(d, d.value + dx)
 is_interpolable(::DecimalNumber) = true
 function Base.copy(d::DecimalNumber)
     c = DecimalNumber(copy(d.group), d.value, d.num_decimal_places, d.size, d.color,
-                      d.include_sign, d.unit, d.edge_to_fix, d.integer)
+                      d.include_sign, d.unit, d.edge_to_fix, d.integer, d.glyph_kw)
     # the group's copy carries the updaters, and a wrapper's updater closes over the WRAPPER: re-aimed at the copy, or
     # `update!(copy)` keeps changing the original's value
     _rebind_wrapper_calls!(c.group, d, c)
@@ -858,6 +980,7 @@ function become!(dst::DecimalNumber, src::DecimalNumber)
     dst.unit = src.unit
     dst.edge_to_fix = src.edge_to_fix
     dst.integer = src.integer          # how it reads back travels too
+    dst.glyph_kw = src.glyph_kw        # and how its glyphs are built
     return dst
 end
 

@@ -465,3 +465,87 @@ end
     @test all(==(Janim._rgba(YELLOW, 0.5)), became.rgba) && all(==(0.05f0), became.radii)
     @test copy(DotCloud(; color = RED)).default_fill_rgba == Janim._rgba(RED, 1)
 end
+
+# ── DecimalNumber.set_value! rebuilds as the constructor built (Janim.py 303cb85, e725837)
+
+function _placed_like(fresh, other)
+    align_to!(fresh, other, LEFT)
+    align_to!(fresh, other, DOWN)
+    return fresh
+end
+_all_points(d) = reduce(vcat, [copy(get_points(m)) for m in get_family(d) if m isa VMobject]; init = Point3f[])
+_same_points(a, b; atol = 1e-5) =
+    length(_all_points(a)) == length(_all_points(b)) &&
+    all(isapprox.(_all_points(a), _all_points(b); atol))
+_styles(d) = [
+    (
+        round.(collect(Iterators.flatten(m.fill_rgba)); digits = 4),
+        round.(collect(Iterators.flatten(m.stroke_rgba)); digits = 4),
+        round.(m.stroke_width; digits = 4),
+    )
+    for m in get_family(d) if m isa VMobject && has_points(m)
+]
+_fill_rgb(m) = round.(collect(m.fill_rgba[1][1:3]); digits = 3)
+
+@testset "set_value! rebuilds the digits with the constructor's glyph keywords" begin
+    # Janim.jl's DecimalNumber took none of them (an unknown-keyword MethodError)
+    number = DecimalNumber(3.5; font = "Liberation Serif")
+    set_value!(number, 4.25)
+    fresh = _placed_like(DecimalNumber(4.25; font = "Liberation Serif"), number)
+    @test !_same_points(fresh, _placed_like(DecimalNumber(4.25), number))   # control: two fonts
+    @test _same_points(number, fresh)
+    bold = DecimalNumber(3.5; t2w = Dict("4" => :bold))
+    set_value!(bold, 4.25)
+    @test _same_points(bold, _placed_like(DecimalNumber(4.25; t2w = Dict("4" => :bold)), bold))
+    @test !_same_points(bold, _placed_like(DecimalNumber(4.25), bold))
+    # t2c: another length, the dot is the third glyph now
+    dotted = DecimalNumber(3.5; t2c = Dict("." => RED))
+    set_value!(dotted, 14.25)
+    @test _styles(dotted) == _styles(_placed_like(DecimalNumber(14.25; t2c = Dict("." => RED)), dotted))
+    @test _fill_rgb(_glyphs(dotted)[3]) == round.(collect(Janim._rgba(RED, 1)[1:3]); digits = 3)
+    @test _fill_rgb(_glyphs(dotted)[1]) == [1.0, 1.0, 1.0]
+    # the style keywords, and the z_index and joint type of new glyphs
+    styled = DecimalNumber(3.5; joint_type = :bevel, z_index = 2, stroke_width = 1.5)
+    set_value!(styled, 123.5)                       # more glyphs: the new ones are rebuilt
+    kept(m) = m.joint_type == :bevel && m.z_index == 2 && m.stroke_width[1] ≈ 1.5f0
+    @test all(kept, _glyphs(styled))
+    later = DecimalNumber(9.5)
+    set_z_index!(later, 3)
+    set_joint_type!(later.group, :bevel)
+    set_value!(later, 10.5)                         # set after construction, and the count changes
+    @test all(m -> m.z_index == 3, get_family(later))       # Janim.jl: the new glyphs fell to 0
+    @test all(m -> m.joint_type == :bevel, _glyphs(later))
+    @test _refused(() -> DecimalNumber(1.0; colour = RED), "does not take") === true
+end
+
+@testset "a restyle survives set_value!; t2c wins over it" begin
+    plain = DecimalNumber(3.5)
+    set_color!(plain; color = BLUE)
+    set_opacity!(plain, 0.5)
+    set_value!(plain, 12.75)
+    @test all(m -> m.fill_rgba[1] ≈ Janim._rgba(BLUE, 0.5), _glyphs(plain))
+    coloured = DecimalNumber(3.5; t2c = Dict("." => RED))
+    set_color!(coloured; color = BLUE)
+    set_value!(coloured, 12.75)
+    blue, red = round.(collect(Janim._rgba(BLUE, 1)[1:3]); digits = 3), round.(collect(Janim._rgba(RED, 1)[1:3]); digits = 3)
+    @test [_fill_rgb(m) for m in _glyphs(coloured)] == [blue, blue, red, blue, blue]
+end
+
+@testset "set_value! keeps every key; a default number is rebuilt as before" begin
+    number = DecimalNumber(1.0)
+    set_key!(number.group, "a")
+    add_key!(number.group, "b")
+    set_value!(number, 12.0)
+    @test number.group.keys == ["a", "b"]                   # already right in Janim.jl
+    plain = DecimalNumber(9.9; num_decimal_places = 1, size = 0.6)
+    set_value!(plain, 10.0)
+    fresh = _placed_like(DecimalNumber(10.0; num_decimal_places = 1, size = 0.6), plain)
+    @test _same_points(plain, fresh) && _styles(plain) == _styles(fresh)
+    # become! and copy carry the glyph keywords
+    became = become!(DecimalNumber(1.0), DecimalNumber(2.0; font = "Liberation Serif"))
+    set_value!(became, 4.25)
+    @test _same_points(became, _placed_like(DecimalNumber(4.25; font = "Liberation Serif"), became))
+    twin = copy(DecimalNumber(1.0; font = "Liberation Serif"))
+    set_value!(twin, 4.25)
+    @test _same_points(twin, _placed_like(DecimalNumber(4.25; font = "Liberation Serif"), twin))
+end
