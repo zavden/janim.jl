@@ -292,17 +292,123 @@ end
 _inked_members(m::VMobject) =
     VMobject[s for s in get_family(m) if s isa VMobject && has_points(s)]
 
+# ── a gradient along a direction ──────────────────────────────────────────
+#
+# The two helpers below are the shared core of every `direction =` gradient:
+# a VMobject's here, and any other mobject's (a DotCloud) that lays colours by
+# where its points lie. Along a direction the colours mix LINEARLY by channel
+# (`by = :channels`), as ManimGL master's fill gradient (`mix` in its shader)
+# and ManimCE's sheen do: BLACK to WHITE is 255·t, not the squares' 255·√t.
+
 """
-    set_fill_by_gradient!(m, colors...)
+    _gradient_direction(direction) → SVector{3,Float64}
+
+`direction` as a unit vector, or an `ArgumentError` when it is not three
+finite components, not all zero.
+"""
+function _gradient_direction(direction)
+    d = try
+        SVector{3,Float64}(Tuple(direction))
+    catch
+        nothing
+    end
+    (d !== nothing && all(isfinite, d) && any(!iszero, d)) || throw(ArgumentError(
+        "a gradient direction needs three finite components, not all zero (got $(repr(direction)))"))
+    x, y, z = d
+    return d / sqrt(x * x + y * y + z * z)
+end
+
+"""
+    _gradient_colors_at(colors, times; by = :channels) → Vector{Vec4f}
+
+[`color_gradient`](@ref)'s colours at the given proportions (each clamped to
+0…1) instead of at `n` even steps: where a point lies along a gradient's
+direction picks its colour. The default mix is linear by channel, the
+direction gradients' own; `by = :squares` is GL 1.7's.
+"""
+function _gradient_colors_at(colors, times; by::Symbol = :channels)
+    _check_mix(by)
+    cols = _expand_colors(colors)
+    isempty(cols) && throw(ArgumentError("a gradient needs at least one colour"))
+    length(cols) == 1 && return fill(cols[1], length(times))
+    last_i = length(cols) - 1
+    return Vec4f[_gradient_at(cols, clamp(Float64(t), 0.0, 1.0) * last_i, by) for t in times]
+end
+
+"""
+The colours laid across the bounding box of `m` along `direction` (the first
+at the back, the last at the front), the same for every member with points,
+so a group gets ONE gradient. Each point takes the colour where it lies; a
+fill also gets a per-pixel linear ramp — the `FillGradient` SVG gradients use
+— which moves, turns and stretches with the shape, follows
+`set_fill!(m; opacity)` and yields to a plain colour.
+"""
+function _paint_gradient_along!(m::VMobject, field::Symbol, colors, direction)
+    d = _gradient_direction(direction)
+    cols = _expand_colors(colors)
+    isempty(cols) && throw(ArgumentError("a gradient needs at least one colour"))
+    box = get_bounding_box(m)
+    lo, mid, hi = SVector{3,Float64}(box[1]), SVector{3,Float64}(box[2]), SVector{3,Float64}(box[3])
+    half = (hi - lo) / 2
+    reach = abs(d[1]) * half[1] + abs(d[2]) * half[2] + abs(d[3]) * half[3]
+    start = mid - reach * d
+    axis = 2reach * d
+    len2 = axis[1] * axis[1] + axis[2] * axis[2] + axis[3] * axis[3]
+    last = color_gradient(cols, 2; by = :channels)[end]
+    ramp = Float32[]
+    if field === :fill
+        for c in color_gradient(cols, RAMP_RESOLUTION; by = :channels)
+            append!(ramp, (c[1], c[2], c[3], 1f0))      # the shader's t = 0…1 lands on texel centres 1…R
+        end
+    end
+    for mob in _inked_members(m)
+        rows = field === :fill ? mob.fill_rgba : mob.stroke_rgba
+        length(rows) == length(mob.points) || continue  # no colour per point to paint
+        times = Float64[len2 > 0 ? sum((SVector{3,Float64}(p) - start) .* axis) / len2 : 0.0
+                        for p in mob.points]
+        paint = _gradient_colors_at(cols, times)
+        @inbounds for i in eachindex(rows)
+            rows[i] = Vec4f(paint[i][1], paint[i][2], paint[i][3], rows[i][4])
+        end
+        if field === :fill
+            mob.default_fill_rgba = Vec4f(last[1], last[2], last[3], mob.default_fill_rgba[4])
+            baked = Vec4f[Vec4f(r[1], r[2], r[3], 1f0) for r in rows]
+            uv = Vec2f[Vec2f(Float32(t), 0f0) for t in times]
+            mob.fill_gradient = FillGradient(:linear, uv, (0f0, 0f0), Int32(0), ramp, baked)
+        else
+            mob.default_stroke_rgba = Vec4f(last[1], last[2], last[3], mob.default_stroke_rgba[4])
+        end
+    end
+    return m
+end
+
+"""
+    set_fill_by_gradient!(m, colors...; direction = nothing)
 
 Paint the FILL with a gradient. On a mobject with points the gradient runs
 along its own points (one shape, many colours); on a parent without points —
 a `Tex`, a `VGroup` — it runs across the CHILDREN, one colour each, which is
-what manim does and what you want for a formula.
+what manim does and what you want for a formula. The colours mix as
+[`color_gradient`](@ref) mixes them (the squares, ManimGL 1.7's).
+
+With `direction` (`RIGHT`, `UR`, any vector) they run across the bounding
+box along it instead — one gradient for a whole group, the first colour at
+the back — mixed linearly by channel, and the fill is a true per-pixel ramp:
+a rectangle from `BLACK` to `WHITE` with `direction = RIGHT` is a
+left-to-right luma ramp, 255·t, which by point index it is not (four corners
+of colour blended across the triangles, a grey with a diagonal seam).
+ManimGL master's `set_fill(gradient_direction=)` and ManimCE's
+`sheen_direction` lay a fill the same way.
+
+```julia
+set_fill_by_gradient!(rect, BLACK, WHITE; direction = RIGHT)
+set_fill!(rect; opacity = 1)
+```
 
 Opacities are left exactly as they were: this changes colour, not visibility.
 """
-function set_fill_by_gradient!(m::VMobject, colors...)
+function set_fill_by_gradient!(m::VMobject, colors...; direction = nothing)
+    direction === nothing || return _paint_gradient_along!(m, :fill, colors, direction)
     cols = _expand_colors(colors)
     if has_points(m)
         _paint_rows!(m.fill_rgba, cols, true)
@@ -318,8 +424,9 @@ function set_fill_by_gradient!(m::VMobject, colors...)
     return m
 end
 
-"`set_fill_by_gradient!`'s counterpart for the stroke."
-function set_stroke_by_gradient!(m::VMobject, colors...)
+"`set_fill_by_gradient!`'s counterpart for the stroke (a `direction` colours each point where it lies)."
+function set_stroke_by_gradient!(m::VMobject, colors...; direction = nothing)
+    direction === nothing || return _paint_gradient_along!(m, :stroke, colors, direction)
     cols = _expand_colors(colors)
     if has_points(m)
         _paint_rows!(m.stroke_rgba, cols, true)
@@ -336,15 +443,19 @@ function set_stroke_by_gradient!(m::VMobject, colors...)
 end
 
 """
-    set_color_by_gradient!(m, colors...)
+    set_color_by_gradient!(m, colors...; direction = nothing)
 
 Fill AND stroke by gradient — the everyday one:
 
     set_color_by_gradient!(circle, BLUE, YELLOW)
     set_color_by_gradient!(tex, :viridis)          # a colour map by name
+    set_color_by_gradient!(group, BLUE, YELLOW; direction = RIGHT)   # across the box
+
+`direction` is [`set_fill_by_gradient!`](@ref)'s: across the bounding box,
+mixed linearly, the fill a true per-pixel ramp.
 """
-set_color_by_gradient!(m::VMobject, colors...) =
-    (set_fill_by_gradient!(m, colors...); set_stroke_by_gradient!(m, colors...); m)
+set_color_by_gradient!(m::VMobject, colors...; direction = nothing) =
+    (set_fill_by_gradient!(m, colors...; direction); set_stroke_by_gradient!(m, colors...; direction); m)
 
 # ═══════════════════════════════════════════════════════════════════════
 # The conversions of `manimlib/utils/color.py` (lines 22-76)

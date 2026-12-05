@@ -90,6 +90,16 @@ also gives it, and the whole CE palette lives at CE's values in
 set_fill!(m; color = Janim.ManimCE.YELLOW)     # "#F7D96F", CE's soft gold
 ```
 
+A gradient set with [`set_fill_by_gradient!`](@ref) (or `set_stroke_by_gradient!`,
+`set_color_by_gradient!`) runs along a shape's points by index, and across a
+group's children one colour each. With `direction = RIGHT` (any vector) the
+colours run across the bounding box instead — one gradient for the whole
+group, mixed linearly by channel as ManimGL master and ManimCE do — and a fill
+becomes a true per-pixel ramp that moves with the shape: what a luma mask or a
+soft wipe wants (`set_fill_by_gradient!(rect, BLACK, WHITE; direction = RIGHT)`
+is 255·t across the rectangle; by point index it would be four grey corners
+blended with a diagonal seam).
+
 Beyond the named palette, `colorant"tomato"` reaches every CSS name through
 Colors.jl, [`color_gradient`](@ref) and [`colormap_colors`](@ref) build ramps,
 and Manim CE's six catalogues are submodules of their own — `Janim.X11`,

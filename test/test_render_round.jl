@@ -218,6 +218,26 @@ end
 _rr_soft(image) = count(v -> 8 < v < 247, image[1, :, size(image, 3) ÷ 2 + 1])
 _rr_maxdiff(a, b) = maximum(abs.(a .- b))
 
+# ── 5 · a gradient with direction is a true ramp (Janim.py e1bc405, aa55d0e) ─
+#
+# set_fill_by_gradient! gives the colours to the POINTS by their index along
+# the path (GL 1.7's per-point colour, which rainbow strokes rely on): on a
+# rectangle that is four corners of colour blended across the fill's
+# triangles, a grey with a diagonal seam, not the luma ramp two lessons
+# (c3_01/06, c3_03/05) used it as. With `direction` the colours run across the
+# bounding box, mixed linearly by channel (GL master's shader, CE's sheen:
+# BLACK→WHITE is 255·t), and a fill gets the per-pixel ramp of the
+# FillGradient SVG gradients use.
+
+function _rr_ramp_rect()
+    r = Rectangle(width = 8, height = 4)
+    set_fill_by_gradient!(r, BLACK, WHITE; direction = RIGHT)
+    return r
+end
+
+_rr_red(rows) = Float64[c[1] for c in rows]
+_rr_ramp_red(g) = Float64[g.ramp[4k-3] for k in 1:Janim.RAMP_RESOLUTION]
+
 @testset "Render round" begin
 
 @testset "dash tips: a collapsed head leaves the normal finite (98b7101)" begin
@@ -486,6 +506,94 @@ end
         @test whole[1, 129 - 15, 73] == 255
         @test image[1, 129 - 15, 73] == 0          # the matte's mask cut the disc's left half
         @test _rr_maxdiff(image[:, 131:end, :], whole[:, 131:end, :]) <= 1
+    end
+end
+
+@testset "gradient direction: a true ramp across the box (e1bc405, aa55d0e)" begin
+    @testset "the colours run across the box, linearly" begin
+        ramp = _rr_ramp_rect()
+        set_fill!(ramp; opacity = 1)
+        g = ramp.fill_gradient
+        @test g !== nothing && g.kind === :linear
+        x = Float64[p[1] for p in ramp.points]
+        expected = (x .- minimum(x)) ./ (maximum(x) - minimum(x))
+        @test maximum(abs.([u[1] for u in g.uv] .- expected)) <= 1e-6
+        @test all(u -> u[2] == 0, g.uv)
+        @test maximum(abs.(_rr_red(ramp.fill_rgba) .- expected)) <= 1e-6      # 255·t, not 255·√t
+        @test maximum(abs.(_rr_ramp_red(g) .- range(0, 1; length = Janim.RAMP_RESOLUTION))) <= 1e-6
+        @test g.ramp[1:3] == [0, 0, 0] && g.ramp[end-3:end] == [1, 1, 1, 1]
+        @test Janim.active_fill_gradient(ramp) === g
+    end
+
+    @testset "the ramp follows the opacity and yields to a colour" begin
+        ramp = _rr_ramp_rect()
+        @test Janim.active_fill_gradient(ramp) !== nothing      # set before the opacity, as the lessons do
+        set_fill!(ramp; opacity = 0.5)
+        @test Janim.active_fill_gradient(ramp) !== nothing
+        set_fill!(ramp; color = RED)
+        @test Janim.active_fill_gradient(ramp) === nothing      # a plain colour replaces the ramp
+    end
+
+    @testset "a group gets one gradient" begin
+        left = Square(side_length = 2); move_to!(left, Point3f(-1, 0, 0))
+        right = Square(side_length = 2); move_to!(right, Point3f(1, 0, 0))
+        set_fill_by_gradient!(VGroup(left, right), BLUE, YELLOW; direction = RIGHT)
+        lu, ru = [u[1] for u in left.fill_gradient.uv], [u[1] for u in right.fill_gradient.uv]
+        @test minimum(lu) == 0 && abs(maximum(lu) - 0.5) < 1e-6
+        @test abs(minimum(ru) - 0.5) < 1e-6 && maximum(ru) == 1
+    end
+
+    @testset "diagonal and reversed directions" begin
+        corners(sq) = Dict((round(Int, p[1]), round(Int, p[2])) => u[1] for (p, u) in zip(sq.points, sq.fill_gradient.uv))
+        square = Square(side_length = 2)
+        set_fill_by_gradient!(square, BLACK, WHITE; direction = UP + RIGHT)
+        c = corners(square)
+        @test abs(c[(-1, -1)]) < 1e-6 && abs(c[(1, 1)] - 1) < 1e-6 && abs(c[(1, -1)] - 0.5) < 1e-6
+        set_fill_by_gradient!(square, BLACK, WHITE; direction = DOWN)
+        c = corners(square)
+        @test abs(c[(-1, 1)]) < 1e-6 && abs(c[(1, -1)] - 1) < 1e-6
+    end
+
+    @testset "the stroke takes the colour where each point lies" begin
+        square = Square(side_length = 2)
+        set_color_by_gradient!(square, BLACK, WHITE; direction = RIGHT)
+        x = Float64[p[1] for p in square.points]
+        @test maximum(abs.(_rr_red(square.stroke_rgba) .- (x .+ 1) ./ 2)) <= 1e-6
+    end
+
+    @testset "without direction nothing changed (control)" begin
+        square = Square()
+        set_fill_by_gradient!(square, RED, BLUE)
+        set_stroke_by_gradient!(square, RED, YELLOW, BLUE)
+        @test square.fill_gradient === nothing
+        n = length(square.points)
+        @test [c[1:3] for c in square.fill_rgba] == [c[1:3] for c in color_gradient([RED, BLUE], n)]
+        @test [c[1:3] for c in square.stroke_rgba] == [c[1:3] for c in color_gradient([RED, YELLOW, BLUE], n)]
+    end
+
+    @testset "a bad direction is refused" begin
+        for direction in (ORIGIN, (1, 0), (NaN, 0, 0))
+            @test_throws ArgumentError set_fill_by_gradient!(Square(), RED, BLUE; direction)
+        end
+    end
+
+    @testset "the rendered ramp has no seam and is 255·t (GPU)" begin
+        ramp = _rr_ramp_rect()
+        set_fill!(ramp; opacity = 1)
+        set_stroke!(ramp; width = 0)
+        image = Int.(render_mobjects([ramp], Camera(width = 854, height = 480))[1, :, :])
+        columns = 195:659                                   # 0-based; inside x 187…667, y 120…360
+        inside = image[columns .+ 1, 151:330]
+        spread = vec(maximum(inside; dims = 2) .- minimum(inside; dims = 2))
+        @test maximum(spread) <= 1                          # every column one grey: no seam
+        x = (columns .+ 0.5 .- 427) ./ (854 / (8 * 16 / 9))
+        t = clamp.((x .+ 4) ./ 8, 0, 1)
+        @test maximum(abs.(inside[:, 91] .- 255 .* t)) <= 2
+        # ManimCE 0.22's five measured greys (Janim.py's probe)
+        for (proportion, grey) in zip((0.05, 0.25, 0.5, 0.75, 0.95), (13, 64, 128, 191, 242))
+            column = argmin(abs.(t .- proportion))
+            @test abs(inside[column, 91] - grey) <= 2
+        end
     end
 end
 

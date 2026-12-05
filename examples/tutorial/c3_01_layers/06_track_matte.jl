@@ -49,7 +49,7 @@ function construct(scene)
 
     # RIGHT · :luma — a gradient's BRIGHTNESS becomes a soft gradient wipe.
     ramp = Rectangle(width = 4.8, height = 3.0)
-    set_fill_by_gradient!(ramp, BLACK, WHITE)
+    set_fill_by_gradient!(ramp, BLACK, WHITE; direction = RIGHT)   # across the box, not by point
     set_fill!(ramp; opacity = 1.0)
     set_stroke!(ramp; opacity = 0)
     move_to!(ramp, Point3f(3.4, -0.1, 0))

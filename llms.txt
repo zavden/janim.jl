@@ -501,7 +501,13 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   is a number instead of quietly running it through TextMobject).
 - Colour: set_color_by_gradient!(m, BLUE, YELLOW) — along the points of a
   shape, across the children of a group; color_gradient(colors, n),
-  colormap_colors(:viridis|:magma|:plasma|:inferno).
+  colormap_colors(:viridis|:magma|:plasma|:inferno). With direction = RIGHT
+  (also on set_fill_by_gradient!/set_stroke_by_gradient!) the colours run
+  across the bounding box instead — one gradient for a whole group — mixed
+  LINEARLY by channel (GL master's and CE's ramp: BLACK→WHITE is 128 half
+  way, not the squares' 180), and a fill is a true per-pixel ramp attached to
+  the shape (moves with it, follows set_fill!(m; opacity), yields to a plain
+  colour) — a rectangle's luma ramp needs it.
 - A LIST of colours (GL's set_fill(color=[…])): set_fill!/set_stroke!/
   set_color!(m; color = [RED, BLUE]) paints a gradient along the points,
   LINEAR in the stored floats (not the squares blend of interpolate_color),

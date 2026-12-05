@@ -12,8 +12,12 @@
 # transparent region has no light to give.
 #
 # What it buys you over an alpha mask: gradients. Paint a mask with
-# `set_fill_by_gradient!` and you have a soft wipe with a shape you control
-# exactly; add a noise texture and you have a dissolve.
+# `set_fill_by_gradient!(m, BLACK, WHITE; direction = RIGHT)` and you have a
+# soft wipe with a shape you control exactly; add a noise texture and you
+# have a dissolve. (`direction` lays the colours ACROSS the shape as a
+# per-pixel ramp; without it they go to the outline's points by index, which
+# on a rectangle is four corners of grey blended with a diagonal seam, not a
+# ramp.)
 #
 #   julia --project=. examples/tutorial/c3_03_masks/05_luma_mask.jl
 
@@ -42,13 +46,13 @@ function construct(scene)
 
     # A gradient painted onto a rectangle: its brightness IS the coverage.
     ramp = Rectangle(width = 6.2, height = 3.0)
-    set_fill_by_gradient!(ramp, BLACK, WHITE)
+    set_fill_by_gradient!(ramp, BLACK, WHITE; direction = RIGHT)
     set_fill!(ramp; opacity = 1.0); set_stroke!(ramp; opacity = 0)
     move_to!(ramp, Point3f(-3.5, -0.2, 0))
 
     # A moving wipe: the same idea with the gradient sliding across.
     wipe = Rectangle(width = 6.2, height = 3.0)
-    set_fill_by_gradient!(wipe, WHITE, BLACK)
+    set_fill_by_gradient!(wipe, WHITE, BLACK; direction = RIGHT)   # the ramp travels with the shape
     set_fill!(wipe; opacity = 1.0); set_stroke!(wipe; opacity = 0)
     move_to!(wipe, Point3f(3.5, -0.2, 0))
     add_updater!(wipe, function (m, dt)
