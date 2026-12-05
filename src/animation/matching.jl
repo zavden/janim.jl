@@ -85,6 +85,14 @@ documented divergence).
 
 Works on any mobjects whose children carry keys — a TextMobject pair matches
 by characters out of the box.
+
+Which glyph goes where is decided when the animation is BUILT; the glyphs are
+copied when it BEGINS, the engine's rule (snapshot in `begin!`), as ManimGL's
+`TransformMatchingParts`, whose Transforms copy in `begin`. So one built
+before the formula moved — a line above the `play!`, or a later turn of a
+[`Succession`](@ref) — morphs the glyphs from where they are when it starts.
+Begun again before its clean-up (a Succession driven back across its turn), it
+keeps the copies the first `begin!` took: the source is hidden by then.
 """
 mutable struct TransformMatchingTex <: Animation
     base::AnimBase              # shared with `group`: same mobject, same clock
@@ -92,6 +100,38 @@ mutable struct TransformMatchingTex <: Animation
     to_remove::Mobject          # the live source (consumed)
     to_add::Mobject             # the real target the scene ends up holding
     hidden::Vector{_HiddenStyle}    # the source's colours: hidden in begin!, back in clean_up!
+    # () -> a group like `group` over FRESH copies of the matched parts: called
+    # again in `begin!`, where the parts are copied as they are then. `nothing`
+    # for a group built by hand (the five-argument form), which plays as built.
+    remake::Union{Nothing,Function}
+end
+
+TransformMatchingTex(base::AnimBase, group::AnimationGroup, src::Mobject, dst::Mobject,
+                     hidden::Vector{_HiddenStyle}) =
+    TransformMatchingTex(base, group, src, dst, hidden, nothing)
+
+"""
+    _matched_animations(pairs, motion, src, dst, source_orphans, target_orphans, rate_func)
+
+A maker of the animations of a matching transform over FRESH copies: a
+`Transform` per pair (two lists of parts, copied into VGroups, or two parts,
+copied as they are), a `FadeOut` of the source's orphans, a `FadeIn` of the
+target's, and a cross-fade of the wholes when there is nothing else.
+"""
+function _matched_animations(pairs::Vector{<:Pair}, motion::NamedTuple, src::VMobject,
+                             dst::VMobject, source_orphans::Vector{VMobject},
+                             target_orphans::Vector{VMobject}, rate_func::Function)
+    copied(parts::Vector{VMobject}) = VGroup(copy.(parts)...)
+    copied(part::VMobject) = copy(part)
+    return function ()
+        anims = Animation[Transform(copied(first(p)), copied(last(p)); motion...) for p in pairs]
+        isempty(source_orphans) || push!(anims, FadeOut(VGroup(copy.(source_orphans)...); rate_func))
+        isempty(target_orphans) || push!(anims, FadeIn(VGroup(copy.(target_orphans)...); rate_func))
+        # nothing matched and nothing orphaned only when both are childless —
+        # degenerate but legal: cross-fade the wholes
+        isempty(anims) && push!(anims, FadeTransform(copy(src), dst; rate_func))
+        return anims
+    end
 end
 
 function TransformMatchingTex(
@@ -112,27 +152,17 @@ function TransformMatchingTex(
     skeys = sort(collect(keys(smap)); by = k -> (-length(k), k))
     claimed_s = Set{VMobject}()
     claimed_d = Set{VMobject}()
-    anims = Animation[]
+    # which part goes where, decided now; the copies are taken in begin!
+    pairs = Pair[]
     for k in skeys
         dk = String(get(key_map, k, k))
         haskey(dmap, dk) || continue
-        sparts = [g for g in smap[k] if !(g in claimed_s)]
-        dparts = [g for g in dmap[dk] if !(g in claimed_d)]
+        sparts = VMobject[g for g in smap[k] if !(g in claimed_s)]
+        dparts = VMobject[g for g in dmap[dk] if !(g in claimed_d)]
         (isempty(sparts) || isempty(dparts)) && continue
         union!(claimed_s, sparts)
         union!(claimed_d, dparts)
-        # The keywords of the motion go to EVERY child, as GL's
-        # `anim_config` does; the group only gets what belongs to the clock
-        push!(
-            anims,
-            Transform(
-                VGroup(copy.(sparts)...),
-                VGroup(copy.(dparts)...);
-                rate_func,
-                path_arc,
-                path_arc_axis,
-            ),
-        )
+        push!(pairs, sparts => dparts)
     end
     # Opt-in: the leftovers pair by resemblance (GL pairs its leftovers by
     # IDENTICAL shape by default; here it is a flag, so the keyed animation
@@ -143,27 +173,32 @@ function TransformMatchingTex(
         for (i, j) in _match_by_shape(sleft, dleft; threshold = Float64(threshold))
             push!(claimed_s, sleft[i])
             push!(claimed_d, dleft[j])
-            push!(
-                anims,
-                Transform(
-                    copy(sleft[i]),
-                    copy(dleft[j]);
-                    rate_func,
-                    path_arc,
-                    path_arc_axis,
-                ),
-            )
+            push!(pairs, sleft[i] => dleft[j])
         end
     end
-    sorph = VMobject[copy(g) for g in _glyph_children(src) if !(g in claimed_s)]
-    dorph = VMobject[copy(g) for g in _glyph_children(dst) if !(g in claimed_d)]
-    isempty(sorph) || push!(anims, FadeOut(VGroup(sorph...); rate_func))
-    isempty(dorph) || push!(anims, FadeIn(VGroup(dorph...); rate_func))
-    # nothing matched and nothing orphaned only when both are childless —
-    # degenerate but legal: cross-fade the wholes
-    isempty(anims) && push!(anims, FadeTransform(copy(src), dst; rate_func))
-    group = AnimationGroup(anims...; kw...)
-    return TransformMatchingTex(group.base, group, src, dst, _HiddenStyle[])
+    # The keywords of the motion go to EVERY child, as GL's `anim_config`
+    # does; the group only gets what belongs to the clock
+    remake = _matched_animations(
+        pairs,
+        (; rate_func, path_arc, path_arc_axis),
+        src,
+        dst,
+        VMobject[g for g in _glyph_children(src) if !(g in claimed_s)],
+        VMobject[g for g in _glyph_children(dst) if !(g in claimed_d)],
+        rate_func,
+    )
+    return _matching_transform(remake, src, dst; kw...)
+end
+
+"""
+The matching transform whose group is `remake()` now and again in `begin!`.
+`kw` (`run_time`, `lag_ratio`) belongs to the group, and the remade group
+gets the same.
+"""
+function _matching_transform(remake::Function, src::VMobject, dst::VMobject; kw...)
+    group = AnimationGroup(remake()...; kw...)
+    regroup = () -> AnimationGroup(remake()...; kw...)
+    return TransformMatchingTex(group.base, group, src, dst, _HiddenStyle[], regroup)
 end
 
 function begin!(t::TransformMatchingTex)
@@ -175,6 +210,11 @@ function begin!(t::TransformMatchingTex)
     # children by the time the loop reached them.
     # A photograph still pending (a second `begin!` with no `clean_up!` in
     # between, as a frame-by-frame preview does) is the true one: keep it.
+    # The parts are copied as they are NOW, inside the mobject the scene
+    # already holds. Begun again before clean_up! (a Succession driven back
+    # across its turn), the source is the one this begin! hid: the copies
+    # already taken stay, as `hidden` still says.
+    isempty(t.hidden) && t.remake !== nothing && _take_fresh_copies!(t)
     fam = VMobject[sub for sub in get_family(t.to_remove) if sub isa VMobject]
     if isempty(t.hidden)
         for sub in fam
@@ -195,6 +235,24 @@ function begin!(t::TransformMatchingTex)
         set_stroke!(sub; opacity = 0)
     end
     begin!(t.group)
+    return t
+end
+
+"""
+Put the animations of a fresh `t.remake()` into `t`'s group: the same clock
+(`t.base`, shared with the group, keeps what `play!` wrote into it) and the
+same mobject, which now holds the new copies.
+"""
+function _take_fresh_copies!(t::TransformMatchingTex)
+    fresh = t.remake()
+    holder = t.base.mobject
+    members = copy(fresh.base.mobject.submobjects)
+    remove!(fresh.base.mobject, members...)       # the throwaway group lets go of them
+    isempty(holder.submobjects) || remove!(holder, copy(holder.submobjects)...)
+    add!(holder, members...)
+    t.group.animations = fresh.animations
+    t.group.anims_with_timings = fresh.anims_with_timings
+    t.group.max_end_time = fresh.max_end_time
     return t
 end
 
@@ -399,24 +457,19 @@ function TransformMatchingShapes(
 )
     sparts = _shape_parts(src)
     dparts = _shape_parts(dst)
-    pairs = _match_by_shape(sparts, dparts; threshold = Float64(threshold))
-    # The motion's keywords go to every child (GL's `anim_config`)
-    anims = Animation[
-        Transform(
-            copy(sparts[i]),
-            copy(dparts[j]);
-            rate_func,
-            path_arc,
-            path_arc_axis,
-        ) for (i, j) in pairs
-    ]
-    matched_s = Set(i for (i, _) in pairs)
-    matched_d = Set(j for (_, j) in pairs)
-    sorph = VMobject[copy(sparts[i]) for i in eachindex(sparts) if !(i in matched_s)]
-    dorph = VMobject[copy(dparts[j]) for j in eachindex(dparts) if !(j in matched_d)]
-    isempty(sorph) || push!(anims, FadeOut(VGroup(sorph...); rate_func))
-    isempty(dorph) || push!(anims, FadeIn(VGroup(dorph...); rate_func))
-    isempty(anims) && push!(anims, FadeTransform(copy(src), dst; rate_func))
-    group = AnimationGroup(anims...; kw...)
-    return TransformMatchingTex(group.base, group, src, dst, _HiddenStyle[])
+    matches = _match_by_shape(sparts, dparts; threshold = Float64(threshold))
+    matched_s = Set(i for (i, _) in matches)
+    matched_d = Set(j for (_, j) in matches)
+    # The motion's keywords go to every child (GL's `anim_config`); the parts
+    # are copied in begin!, the pairs are decided here
+    remake = _matched_animations(
+        Pair[sparts[i] => dparts[j] for (i, j) in matches],
+        (; rate_func, path_arc, path_arc_axis),
+        src,
+        dst,
+        VMobject[sparts[i] for i in eachindex(sparts) if !(i in matched_s)],
+        VMobject[dparts[j] for j in eachindex(dparts) if !(j in matched_d)],
+        rate_func,
+    )
+    return _matching_transform(remake, src, dst; kw...)
 end

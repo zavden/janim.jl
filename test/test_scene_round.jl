@@ -10,6 +10,9 @@
 #   stage as it is: the parent stays a root and the part keeps its draw
 #   order. A group of roots, a group with updaters or with a new member of
 #   its own is still added, and so is a view that `begin!` pads.
+# - TransformMatchingTex/Shapes decide which part goes where when they are
+#   built and copy the parts when they begin (and only once until their
+#   clean-up).
 #
 # The scenes here draw nothing: `capture_t` far ahead keeps every frame off
 # the GPU, so `play!` runs its real loop (adding, beginning, interpolating,
@@ -232,6 +235,97 @@ end
         # (the glyph) through the first turn, the three from the turn that pads it
         wrap = a -> Succession(FadeIn(shift!(Square(), 2UP)), a)
         @test _drawn_members_of_a_padded_view(wrap, 1.0) == [fill(1, 5); fill(3, 5)]
+    end
+end
+
+@testset "Matching transforms copy in begin!" begin
+    function _parts()
+        source = VGroup(
+            Square(; side_length = 0.6),
+            shift!(Circle(; radius = 0.3), RIGHT),
+            shift!(scale!(Triangle(), 0.3), 2RIGHT),
+        )
+        target = VGroup(Circle(; radius = 0.3), shift!(Square(; side_length = 0.6), RIGHT))
+        shift!(target, 2DOWN)
+        return source, target
+    end
+
+    @testset "built, then the source moves, then played" begin
+        # the morph starts from where the source IS: it started from where it
+        # was when built, against the engine's rule (snapshot in begin!)
+        _with_scene() do scene
+            source, target = _parts()
+            add!(scene, source)
+            morph = TransformMatchingShapes(source, target)
+            play!(scene, animate(source, (shift!, 3LEFT)))
+            play!(scene, morph)
+            starts = [a.base.starting_mobject for a in morph.group.animations]
+            @test isapprox(get_center(starts[1]), get_center(source[1]); atol = 1e-5)
+            @test isapprox(get_center(starts[2]), get_center(source[2]); atol = 1e-5)
+            @test count(m -> m === target, scene.mobjects) == 1
+            @test !any(m -> m === source, scene.mobjects)
+            @test morph.base.mobject.submobjects == Mobject[Janim.mobject_of(a) for a in morph.group.animations]
+        end
+        # the same with TransformMatchingTex, by keys
+        _with_scene() do scene
+            source, target = Tex("a+b"), shift!(Tex("b+a"), DOWN)
+            add!(scene, source)
+            morph = TransformMatchingTex(source, target)
+            play!(scene, animate(source, (shift!, 3LEFT)))
+            play!(scene, morph)
+            @test all(a -> get_center(a.base.starting_mobject)[1] < -2, morph.group.animations[1:2])
+        end
+        # control: a group built by hand (the five-argument form) plays as
+        # built, its copies taken when it was built
+        _with_scene() do scene
+            source, target = _parts()
+            add!(scene, source)
+            mine = Transform(copy(source[1]), copy(target[2]))
+            built = Janim.mobject_of(mine)
+            group = AnimationGroup(mine, FadeOut(copy(source[2])))
+            morph = TransformMatchingTex(group.base, group, source, target, Janim._HiddenStyle[])
+            play!(scene, animate(source, (shift!, 3LEFT)))
+            play!(scene, morph)
+            @test morph.group.animations[1] === mine && Janim.mobject_of(mine) === built
+            @test isapprox(get_center(mine.base.starting_mobject), Point3f(0, 0, 0); atol = 1e-5)
+            @test count(m -> m === target, scene.mobjects) == 1
+        end
+    end
+
+    @testset "inside a Succession it sees the previous turn" begin
+        _with_scene() do scene
+            source, target = _parts()
+            add!(scene, source)
+            morph = TransformMatchingShapes(source, target)
+            rows = Bool[]
+            scene.frame_hook = s -> push!(rows, _on_stage(s, morph.base.mobject))
+            play!(scene, Succession(ApplyMethod(source, (shift!, 3LEFT)), morph); run_time = 2)
+            @test rows == [fill(false, 10); fill(true, 10)]
+            start = morph.group.animations[1].base.starting_mobject
+            @test isapprox(get_center(start), get_center(source[1]); atol = 1e-5)
+            @test isapprox(get_center(source[1]), Point3f(-3, 0, 0); atol = 1e-5)
+            @test count(m -> m === target, scene.mobjects) == 1
+        end
+    end
+
+    @testset "begun twice it keeps its copies" begin
+        # begin!, finish!, begin! again (a Succession driven back across its
+        # turn does it): the second begin! must not copy the source the first
+        # one hid, or the copies come out transparent
+        white(m) = set_fill!(m; color = "#FFFFFF", opacity = 1)
+        source = VGroup(white(Square(; side_length = 0.6)), shift!(white(Circle(; radius = 0.3)), RIGHT))
+        target = VGroup(white(Circle(; radius = 0.3)), shift!(white(Square(; side_length = 0.6)), RIGHT))
+        morph = TransformMatchingShapes(source, shift!(target, 2DOWN))
+        begin!(morph)
+        copies = copy(morph.base.mobject.submobjects)
+        interpolate!(morph, 0.5)
+        finish!(morph)
+        begin!(morph)
+        interpolate!(morph, 0.0)
+        alphas = [maximum(c[4] for c in m.fill_rgba) for m in morph.base.mobject.submobjects]
+        @test alphas == [1, 1]
+        @test morph.base.mobject.submobjects == copies
+        @test all(part -> maximum(c[4] for c in part.fill_rgba) == 0, source.submobjects)   # still hidden
     end
 end
 

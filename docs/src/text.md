@@ -106,6 +106,11 @@ play!(scene, TransformMatchingTex(f1, f2; key_map = Dict("a" => "α")))
 **When `TransformMatchingTex` ends the scene holds the TARGET.** Carry on with
 `f2`.
 
+Which glyph goes where is decided when the animation is BUILT, and the glyphs
+are copied when it BEGINS, as ManimGL's `TransformMatchingParts` does: one
+built a line before the formula moved, or waiting in a later turn of a
+[`Succession`](@ref), morphs the glyphs from where they are when it starts.
+
 For a long derivation, morph ONE `Tex` through the steps rather than building a
 new mobject per line.
 

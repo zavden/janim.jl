@@ -320,7 +320,9 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   path_arc for curved trajectories), FadeIn, FadeOut, ShowCreation/Create,
   AnimationGroup, Succession, LaggedStart, TransformMatchingTex (keys; `match_shapes=true`
   pairs the leftovers by resemblance), TransformMatchingShapes (no keys: a Hungarian
-  assignment over GL's shape distance, pairs under `threshold=0.05` morph, the rest fade).
+  assignment over GL's shape distance, pairs under `threshold=0.05` morph, the rest fade);
+  both decide which part goes where when built and copy the parts when they BEGIN
+  (inside a Succession, after whatever moved them).
   Succession begins each turn when it comes, and a mobject a later turn brings
   comes on stage then (play! adds only the first turn's; one already on stage
   stays where it is: CE's order, GL 1.7 showed it early); every turn begins and
