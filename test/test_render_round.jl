@@ -1152,4 +1152,34 @@ end
     @test err isa ArgumentError && occursin("adjustment layer", err.msg)
 end
 
+@testset "dials at identity skip their pass (202ddf7)" begin
+    # each case checked for what the pass did to the picture before skipping it
+    plain, _ = _rr_frame_and_passes([])
+    @testset "RadialBlur(0) is skipped" begin
+        pixels, passes = _rr_frame_and_passes([RadialBlur(0.0; center_point = (1.0, -2.0))])
+        @test passes == 0
+        @test pixels == plain                         # its 32 samples of one texel were the texel
+    end
+    @testset "Bloom(intensity = 0) is one saturating pass" begin
+        # the pyramid added zero; what it did to the picture was min(layer, 1)
+        pixels, passes = _rr_frame_and_passes([Bloom(; threshold = 0.2, intensity = 0.0, sigma = 0.3)])
+        full, _ = _rr_frame_and_passes([Bloom(; threshold = 0.2, intensity = 1e-30, sigma = 0.3)])
+        @test passes == 1
+        @test pixels == full
+    end
+    @testset "VHS and CRT with every dial at zero are skipped" begin
+        vhs = VHS(; intensity = 1.0, chroma_bleed = 0.0, jitter = 0.0, noise = 0.0, head_switch = 0.0)
+        crt = CRT(; intensity = 1.0, scan_depth = 0.0, mask = 0.0, curvature = 0.0, vignette = 0.0, roll = 0.0)
+        for effect in (vhs, crt)
+            pixels, passes = _rr_frame_and_passes([effect])
+            @test passes == 0
+            @test pixels == plain
+        end
+    end
+    @testset "BoxBlur(0) still blurs one pixel (control)" begin
+        pixels, passes = _rr_frame_and_passes([BoxBlur(0.0)])
+        @test passes == 2 && pixels != plain
+    end
+end
+
 end # Render round

@@ -780,6 +780,9 @@ function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::DirectionalBlur,
 end
 
 function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::RadialBlur, src::Int)
+    # 32 samples of one texel sum exactly (the slots are rgba16float) and /32
+    # gives it back to the bit: at strength 0 the pass is the identity
+    ef.strength == 0 && return src
     cx = Float32(0.5 + ef.center_point[1] / FRAME_WIDTH_DEF)
     y = ef.center_point[2] / FRAME_HEIGHT_DEF
     cy = Float32(cg.flip_y ? 0.5 - y : 0.5 + y)   # uv.y grows down the picture in a Scene
@@ -788,6 +791,10 @@ function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::RadialBlur, src:
 end
 
 function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::Bloom, src::Int)
+    # the pyramid would be added ×0: what reaches the picture is the final
+    # add's saturation, min(layer, 1), which matters where a layer holds
+    # alpha above 1 (an opaque fill's edge) — one pass instead of thirteen
+    ef.intensity == 0 && return _quad!(cg, rv, :saturate, _scratch(cg, src); a = src)
     σ0 = max(_sigma_px(cg, ef.sigma, false), 0.5)
     hp = 5                                    # halo ping-pong: slots 5/6
     first = true
@@ -825,6 +832,10 @@ end
 
 function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::CRT, src::Int)
     ef.intensity <= 0 && return src
+    # every dial at zero: the shader samples within 2e-8 of the texel centre
+    # and multiplies by exactly 1, the texel unmoved
+    (clamp(ef.scan_depth, 0, 1) == 0 && clamp(ef.mask, 0, 1) == 0 && ef.curvature == 0 &&
+     clamp(ef.vignette, 0, 1) == 0 && ef.roll == 0) && return src
     return _quad!(cg, rv, :crt, _scratch(cg, src); a = src, params = QuadParams(
         f0 = (Float32(clamp(ef.intensity, 0, 1)), Float32(max(ef.scanlines, 0)),
               Float32(clamp(ef.scan_depth, 0, 1)), Float32(clamp(ef.mask, 0, 1))),
@@ -833,6 +844,9 @@ end
 
 function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::VHS, src::Int)
     ef.intensity <= 0 && return src
+    # every sub-dial at zero: the shader returns its own texel unmoved
+    (ef.jitter == 0 && ef.chroma_bleed == 0 && clamp(ef.noise, 0, 1) == 0 &&
+     clamp(ef.head_switch, 0, 1) == 0) && return src
     return _quad!(cg, rv, :vhs, _scratch(cg, src); a = src, params = QuadParams(
         i0 = (ef.current_frame, _noise_seed(ef, ef.seed), max(ef.rate, 1)),
         f0 = (Float32(clamp(ef.intensity, 0, 1)), Float32(ef.jitter * cg.ppu / cg.width),

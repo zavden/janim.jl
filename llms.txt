@@ -600,7 +600,10 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   feather) is the same σ in scene units at every size: past the 63-px kernel
   (σ > 21 px) it runs as a tent and a Gaussian sampled every s px, as exact
   as one that fits; only BoxBlur past 63 px still warns and is cut.
-  EVERY dial's zero is an exact no-op (the pass is skipped), rate counts
+  EVERY dial's zero is an exact no-op (the pass is skipped; RadialBlur(0)
+  and a VHS or CRT whose other dials are all zero too), with two exceptions:
+  BoxBlur(0) still blurs one pixel, and Bloom(intensity = 0) keeps its
+  saturating sum min(layer, 1) as one pass instead of its pyramid; rate counts
   FRAMES, geometric sizes are in scene units, CRT's `roll` animated from an
   updater is a television losing sync, and Wave's `phase` animated is a
   travelling wave. Places and directions are the scene's in every route (a

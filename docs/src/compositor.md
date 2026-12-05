@@ -181,7 +181,10 @@ Four rules hold across all of them, and they are worth knowing because they
 make the dials predictable:
 
 - **Every dial's zero is an exact no-op** — the pass is skipped entirely, not
-  applied with a neutral parameter.
+  applied with a neutral parameter; `RadialBlur(0)` and a `VHS` or a `CRT`
+  with every other dial at zero included. Two exceptions: `BoxBlur(0)` still
+  blurs one pixel, and `Bloom(intensity = 0)` keeps the one thing its pyramid
+  did to the picture, the saturating sum `min(layer, 1)`, as a single pass.
 - **`rate` counts FRAMES**, not seconds. A `rate = 3` glitch changes its
   pattern every third frame regardless of the frame rate.
 - **Geometric sizes are in SCENE UNITS**, like everything else, so an effect
