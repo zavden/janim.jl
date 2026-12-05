@@ -104,4 +104,4 @@ round(ease_out_back(0.6); digits = 3)     # above 1: it has overshot
 
 ## Reference
 
-All of them are in [the animation reference](api_animation.md).
+All of them are in [the trackers and rate functions reference](api_trackers.md).

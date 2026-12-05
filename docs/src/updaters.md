@@ -183,4 +183,4 @@ frame number or from a tracker rather than from `time()`.
 [`resume_updating!`](@ref) · [`update!`](@ref) · [`Updater`](@ref) ·
 [`ValueTracker`](@ref) · [`get_value`](@ref) · [`set_value!`](@ref) ·
 [`always_redraw`](@ref) · [`DecimalNumber`](@ref) — in
-[the mobject](api_mobjects.md) and [animation](api_animation.md) references.
+[the mobject](api_mobjects.md) and [trackers](api_trackers.md) references.

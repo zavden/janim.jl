@@ -1,7 +1,8 @@
 # Reference · Animation
 
-The animation life cycle, the catalogue, the `animate` idiom, emphasis,
-trackers, rate functions and the animatable camera.
+The animation life cycle, the catalogue, the `animate` idiom, emphasis and
+the animatable camera. The trackers and the rate functions have their own page,
+[Trackers and rate functions](api_trackers.md).
 
 The narrative versions are [Animations](animations.md), [Rate
 functions](rate_functions.md) and [Updaters and trackers](updaters.md).
@@ -69,24 +70,6 @@ Private = false
 ```@autodocs
 Modules = [Janim]
 Pages = ["animation/timeline.jl"]
-Public = true
-Private = false
-```
-
-## Trackers and the numbers they drive
-
-```@autodocs
-Modules = [Janim]
-Pages = ["core/trackers.jl"]
-Public = true
-Private = false
-```
-
-## Rate functions
-
-```@autodocs
-Modules = [Janim]
-Pages = ["core/rates.jl"]
 Public = true
 Private = false
 ```

@@ -69,6 +69,7 @@ Every exported name, generated from its docstring:
 [annotations, assets and particles](api_content.md) ·
 [the palette](api_palette.md) ·
 [animation](api_animation.md) ·
+[trackers and rate functions](api_trackers.md) ·
 [composed of what exists](api_composed.md) · [coordinates](api_coordinates.md) ·
 [text](api_text.md) · [scene and output](api_scene.md) ·
 [renderer and interactivity](api_backend.md).
