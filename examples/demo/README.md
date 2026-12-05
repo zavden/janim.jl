@@ -37,11 +37,11 @@ frame, the engine offers `render_frame_motion`, which averages subframes
 on the CPU. Removing `motion_blur` from the entry point makes 04 render
 with single exposures.
 
-A warning that may appear ONCE per process is not an error:
-`gaussian-kernel-radius-limit`. The compositor kernel computes in full
-up to σ = 21 px, and a `Bloom` at 720p requests more at its widest level
-(σ, 2σ, 4σ). The halo is slightly narrower than requested, and the engine
-SAYS SO instead of staying silent.
+The compositor's blur pass holds a radius of 63 px (σ = 21 px). A wider
+σ — the widest level (σ, 2σ, 4σ) of a `Bloom` at 720p, for example — runs
+as a tent and a Gaussian sampled every few pixels and comes out as asked;
+until 2026-12 it was cut at 63 px, slightly narrower, with a
+`gaussian-kernel-radius-limit` warning.
 
 ## Index
 
@@ -83,16 +83,16 @@ SAYS SO instead of staying silent.
   Each writes the entire state, so simultaneous `FadeOut` and `animate`
   on the rim left it stationary. One `animate` with two operations
   (`(blowup!, 90.0), dim!`) does both.
-- **σ has an honest ceiling**: 0.23 units at 720p (21 px). Demo 05's
-  `Dof` therefore uses `max_sigma = 0.23`; requesting 3.0 only produces
-  the warning above and a truncated blur.
-- **A truncated Bloom makes SQUARE halos** (02). The pyramid's 4σ level
-  with `sigma = 0.16` requested 58 px, and the kernel cut it at ±63:
-  a truncated Gaussian is almost a box, and a separable H+V box around
-  a bright point is a square. It is unnoticeable on a long stroke, but
-  obvious on the bob. Two-part fix: `sigma = 0.055` (all three levels
-  fit) and a `GlowDot` behind the bob, a round per-fragment halo
-  independent of the kernel.
+- **σ had a ceiling** of 0.23 units at 720p (21 px) when these demos
+  were tuned; that is why demo 05's `Dof` uses `max_sigma = 0.23`. A
+  larger one is now a truly wider blur, not a truncated one.
+- **A truncated Bloom made SQUARE halos** (02). Before the wide kernel,
+  the pyramid's 4σ level with `sigma = 0.16` requested 58 px, and the
+  kernel cut it at ±63: a truncated Gaussian is almost a box, and a
+  separable H+V box around a bright point is a square. It was
+  unnoticeable on a long stroke, but obvious on the bob. The demo keeps
+  the fix of then: `sigma = 0.055` (all three levels fit) and a
+  `GlowDot` behind the bob, a round per-fragment halo.
 - **The initial state already drawn** (02). Rod, bobs and spotlight are
   placed at the initial state's positions BEFORE starting the integrator:
   nothing starts at the origin and jumps a frame later.

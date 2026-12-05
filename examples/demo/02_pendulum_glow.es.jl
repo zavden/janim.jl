@@ -10,9 +10,9 @@
 #     unen con `set_points_smoothly!` (el `make_smooth` de GL): una curva por
 #     los mismos puntos, sin esquinas;
 #   · la masa lleva detrás un `GlowDot`: un halo REDONDO por fragmento
-#     (`pow(1-r, 2)`), que es lo que un Bloom no puede dar a un punto — el
-#     nivel más ancho de su pirámide chocaba con el tope del kernel (±63 px)
-#     y el halo salía CUADRADO;
+#     (`pow(1-r, 2)`); cuando se escribió esta demo el nivel más ancho de la
+#     pirámide del Bloom chocaba con el tope del kernel (±63 px) y su halo
+#     sobre un punto salía CUADRADO;
 #   · el foco que sigue a la punta es una máscara con `feather`: recorta la
 #     rejilla encendida, y como es un mobject normal se mueve con un updater;
 #   · debajo queda la rejilla tenue, siempre visible — la misma geometría dos

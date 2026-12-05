@@ -35,11 +35,11 @@ para obtener un fotograma borroso suelto el motor ofrece `render_frame_motion`,
 que promedia sub-fotogramas en la CPU. Quitando `motion_blur` del pie, la 04
 se renderiza como exposición simple.
 
-Un aviso que puede salir UNA vez por proceso y no es un error:
-`gaussian-kernel-radius-limit`. El kernel del compositor calcula entero hasta
-σ = 21 px, y un `Bloom` a 720p pide más en su nivel más ancho (σ, 2σ, 4σ). El
-halo sale algo más estrecho de lo pedido y el motor lo DICE en vez de
-callarse.
+El pase de desenfoque del compositor admite un radio de 63 px (σ = 21 px).
+Un σ mayor —el nivel más ancho (σ, 2σ, 4σ) de un `Bloom` a 720p, por
+ejemplo— se calcula como una tienda y una gaussiana muestreada cada pocos
+píxeles y sale como se pidió; hasta diciembre de 2026 se cortaba a 63 px,
+algo más estrecho, con un aviso `gaussian-kernel-radius-limit`.
 
 ## El índice
 
@@ -81,16 +81,16 @@ callarse.
   el estado entero, así que un `FadeOut` y un `animate` a la vez sobre el aro
   dejaban al aro quieto. Un solo `animate` con dos operaciones
   (`(blowup!, 90.0), dim!`) hace las dos cosas.
-- **σ tiene un techo honesto**: 0.23 unidades a 720p (21 px). El `Dof` de 05
-  pone `max_sigma = 0.23` por eso; pedir 3.0 solo produce el aviso de arriba
-  y un blur recortado.
-- **Un Bloom recortado hace halos CUADRADOS** (02). El nivel 4σ de la
-  pirámide con `sigma = 0.16` pedía 58 px y el kernel lo cortaba a ±63: una
-  gaussiana truncada es casi una caja, y una caja separable H+V alrededor de
-  un punto brillante es un cuadrado. Sobre un trazo largo no se nota; sobre
-  la masa sí. Arreglo doble: `sigma = 0.055` (los tres niveles caben) y un
-  `GlowDot` detrás de la masa, que es un halo redondo por fragmento y no
-  depende del kernel.
+- **σ tenía un techo** de 0.23 unidades a 720p (21 px) cuando se afinaron
+  estas demos; por eso el `Dof` de 05 pone `max_sigma = 0.23`. Uno mayor es
+  ahora un desenfoque más ancho de verdad, no uno recortado.
+- **Un Bloom recortado hacía halos CUADRADOS** (02). Antes del kernel ancho,
+  el nivel 4σ de la pirámide con `sigma = 0.16` pedía 58 px y el kernel lo
+  cortaba a ±63: una gaussiana truncada es casi una caja, y una caja
+  separable H+V alrededor de un punto brillante es un cuadrado. Sobre un
+  trazo largo no se notaba; sobre la masa sí. La demo conserva el arreglo de
+  entonces: `sigma = 0.055` (los tres niveles caben) y un `GlowDot` detrás
+  de la masa, un halo redondo por fragmento.
 - **El estado inicial ya dibujado** (02). Varilla, masas y foco se colocan en
   la posición del estado inicial ANTES de arrancar el integrador: nada nace en
   el origen para saltar un frame después.

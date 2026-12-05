@@ -146,6 +146,15 @@ Bloom(; threshold = 0.6, intensity, sigma)  # what is bright, spilled
 Dof(focus; aperture = 0.4, max_sigma = 4.0) # depth of field, per layer
 ```
 
+A Gaussian — `Blur`, `Dof`, each level of `Bloom`, `DirectionalBlur`,
+`Sharpen`, a mask's `feather` — is the same σ in scene units at every
+resolution, so a 480p draft blurs exactly like the 1440p master. The blur
+pass holds a radius of 63 pixels (σ up to 21 px); a wider σ runs as a tent of
+2s − 1 pixels followed by the Gaussian sampled every s pixels, two passes
+that fit the kernel and follow the analytic curve as closely as one that fits
+(0.3 of an 8-bit level on an edge), and past about 1300 px as two such
+Gaussians of σ/√2. A box kernel past 63 pixels still warns and is cut.
+
 [`Bloom`](@ref) is the difference between "a yellow circle" and "a light".
 [`Dof`](@ref) measures the layer's distance from the focal plane every frame —
 see [3D and the camera](three_d.md).

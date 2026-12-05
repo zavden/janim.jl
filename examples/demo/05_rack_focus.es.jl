@@ -44,8 +44,9 @@ function construct(scene)
     card(raw"G_{\mu\nu} = 8 \pi G \, T_{\mu\nu}", "#F0A045", Point3f(1.8, 0.8, DEPTHS[4])),
     card(raw"\Delta S \geq 0", "#FF3D8B", Point3f(3.6, 1.7, DEPTHS[5])),
   ]
-  # σ en unidades de escena: 0.23 son ~21 px a 720p, el radio más grande que
-  # el kernel del compositor calcula entero (pedir más solo avisa y recorta)
+  # σ en unidades de escena: 0.23 son ~21 px a 720p, lo que el kernel del
+  # compositor cabía en un pase cuando se afinó esta demo (un σ mayor sale
+  # ahora igual de exacto: lleva un pase más por eje)
   dofs = [Dof(; aperture = 0.22, max_sigma = 0.23) for _ in cards]
 
   title = TextMobject(

@@ -10,8 +10,9 @@
 #     Samples are joined with `set_points_smoothly!` (GL's `make_smooth`):
 #     a curve through the same points, with no corners;
 #   · the bob has a `GlowDot` behind it: a ROUND per-fragment halo
-#     (`pow(1-r, 2)`), which Bloom cannot give a point — the widest level
-#     of its pyramid hit the kernel limit (±63 px) and the halo was SQUARE;
+#     (`pow(1-r, 2)`); when this demo was written the widest level of
+#     Bloom's pyramid hit the kernel limit (±63 px) and its halo on a
+#     point was SQUARE;
 #   · the spotlight following the tip is a mask with `feather`: it clips
 #     the lit grid, and as an ordinary mobject it moves with an updater;
 #   · the dim grid stays underneath, always visible — the same geometry

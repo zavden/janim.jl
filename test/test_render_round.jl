@@ -397,6 +397,101 @@ end
 
 _rr_vhs(intensity, chroma) = VHS(; intensity, chroma_bleed = chroma, jitter = 0.0, noise = 0.0, head_switch = 0.0)
 
+# ── 9 · a Gaussian is the same σ in scene units at every size (Janim.py 265a4b0) ─
+#
+# The blur pass carries 64 weights: radius 63, so ceil(3σ) ≤ 63 means σ ≤ 21
+# px, and a wider σ was cut there with a warning: `Blur(0.3)` is 18 px at 854
+# wide (whole) and 54 px at 2560 (cut), so the blur's reach in scene units
+# SHRANK as the resolution grew. A wider σ is now a tent of 2s − 1 px and the
+# Gaussian sampled every s px. The edge profile is compared with Φ(x/σ): the
+# kernel's own 3σ truncation costs ≤ 0.32 of a level and the alpha readback
+# rounds to ½, hence 1.5 levels.
+
+using Test: collect_test_logs
+
+const _RR_SIZES = ((854, 480), (1280, 720), (1920, 1080), (2560, 1440))
+const _RR_TRUNCATED = String[]       # every gaussian-kernel-radius-limit warning raised while rendering
+
+"erf by its Taylor series (|x| ≤ 3) or the continued fraction of erfc beyond: 1e-12 here."
+function _rr_erf(x::Float64)
+    ax = abs(x)
+    if ax <= 3
+        term, total, k = ax, ax, 0
+        while abs(term) > 1e-17 * abs(total)
+            k += 1
+            term *= -ax * ax / k
+            total += term / (2k + 1)
+        end
+        return sign(x) * 2 / sqrt(π) * total
+    end
+    f = 0.0                                          # erfc(x) = e^{-x²}/√π · 1/(x + 1/2/(x + 1/(x + …)))
+    for k in 60:-1:1
+        f = (k / 2) / (ax + f)
+    end
+    return sign(x) * (1 - exp(-ax * ax) / sqrt(π) / (ax + f))
+end
+_rr_phi(x, σ) = 0.5 * (1 + _rr_erf(x / (σ * sqrt(2))))
+
+"One channel (alpha by default) of read_layer_rgba for each layer (W×H, the bottom row first), as Float64."
+function _rr_layer_channel(width, height, layers; channel = 4)
+    cam = Camera(width = width, height = height)
+    rv = Janim.setup_render_vm(width, height)
+    cg = Janim.setup_compositor(width, height)
+    try
+        images = Matrix{Float64}[]
+        logs, _ = collect_test_logs() do
+            for layer in layers
+                push!(images, Float64.(Janim.read_layer_rgba(cg, rv, nothing, layer; cam)[channel, :, :]))
+            end
+        end
+        append!(_RR_TRUNCATED, [string(l.message) for l in logs if occursin("radius-limit", string(l.message))])
+        return images
+    finally
+        Janim.close_compositor!(cg)
+        Janim.close_render_vm!(rv)
+    end
+end
+
+function _rr_no_truncation()
+    found = copy(_RR_TRUNCATED)
+    empty!(_RR_TRUNCATED)
+    return isempty(found)
+end
+
+"max |profile − 255·Φ(x/σ)| over ±3σ, in 8-bit levels."
+function _rr_edge_error(profile, coordinates, σ)
+    near = findall(c -> abs(c) <= 3σ, coordinates)
+    return maximum(abs(profile[i] - 255 * _rr_phi(coordinates[i], σ)) for i in near)
+end
+
+"A half plane past x = 0 and one past y = 0, blurred, against Φ at every size: (width, error x, error y)."
+function _rr_check_edges(effect_for, σ)
+    errors = Tuple{Int,Float64,Float64}[]
+    for (width, height) in _RR_SIZES
+        ppu = width / _RR_FW
+        right = _rr_white(Rectangle(width = _RR_FW, height = _RR_FH + 2))
+        move_to!(right, Point3f(_RR_FW / 2, 0, 0))
+        top = _rr_white(Rectangle(width = _RR_FW + 2, height = _RR_FH))
+        move_to!(top, Point3f(0, _RR_FH / 2, 0))
+        across, up = _rr_layer_channel(width, height, [Layer(right; effects = [effect_for(0)]),
+                                                       Layer(top; effects = [effect_for(1)])])
+        xs = ((0:width-1) .+ 0.5 .- width / 2) ./ ppu
+        ys = ((0:height-1) .+ 0.5 .- height / 2) .* _RR_FH ./ height    # the bottom row first
+        push!(errors, (width, _rr_edge_error(across[:, height ÷ 2 + 1], xs, σ),
+                       _rr_edge_error(up[width ÷ 3 + 1, :], ys, σ)))
+    end
+    return errors
+end
+
+"`profile` (sampled at `xs`) linearly interpolated at `at`."
+function _rr_interp(at, xs, profile)
+    return [begin
+                k = clamp(searchsortedlast(xs, a), 1, length(xs) - 1)
+                t = (a - xs[k]) / (xs[k+1] - xs[k])
+                (1 - t) * profile[k] + t * profile[k+1]
+            end for a in at]
+end
+
 @testset "Render round" begin
 
 @testset "dash tips: a collapsed head leaves the normal finite (98b7101)" begin
@@ -950,6 +1045,84 @@ end
         before, _ = _rr_frame_and_passes([VHS(; intensity = 1.0, chroma_bleed = 0.15, smear_only...)])
         @test pixels == before                            # ×0.5 and ×1 are exact in Float32
         @test maximum(abs.(pixels .- plain)) > 40
+    end
+end
+
+@testset "wide blurs: the same σ in scene units at every size (265a4b0)" begin
+    @testset "Blur matches the Gaussian at every size" begin
+        for σ in (0.3, 0.6), (width, ex, ey) in _rr_check_edges(_ -> Blur(σ), σ)
+            @test ex <= 1.5 && ey <= 1.5
+        end
+        @test _rr_no_truncation()
+    end
+
+    @testset "DirectionalBlur matches the Gaussian at every size" begin
+        σ = 0.45
+        for (width, ex, ey) in _rr_check_edges(axis -> DirectionalBlur(σ, axis * π / 2), σ)
+            @test ex <= 1.5 && ey <= 1.5
+        end
+        @test _rr_no_truncation()
+    end
+
+    @testset "Blur in pixels past the kernel" begin
+        width, height = _RR_SIZES[1]                       # σ = 40 px: half again past the kernel
+        right = _rr_white(Rectangle(width = _RR_FW, height = _RR_FH + 2))
+        move_to!(right, Point3f(_RR_FW / 2, 0, 0))
+        image, = _rr_layer_channel(width, height, [Layer(right; effects = [Blur(40.0; in_pixels = true)])])
+        columns = (0:width-1) .+ 0.5 .- width / 2
+        @test _rr_edge_error(image[:, height ÷ 2 + 1], columns, 40.0) <= 1.5
+        @test _rr_no_truncation()
+    end
+
+    @testset "Bloom reaches as far at every size" begin
+        # Bloom()'s default σ 0.15 puts its 4σ level past the kernel at every size
+        profiles = Vector{Float64}[]
+        for (width, height) in (_RR_SIZES[1], _RR_SIZES[4])
+            ppu = width / _RR_FW
+            image, = _rr_layer_channel(width, height, [Layer(_rr_white(Circle(radius = 0.3));
+                                                             effects = [Bloom(; threshold = 0.0, intensity = 1.0)])])
+            xs = ((0:width-1) .+ 0.5 .- width / 2) ./ ppu
+            push!(profiles, _rr_interp(range(0.6, 3.0; length = 49), xs, image[:, height ÷ 2 + 1]))
+        end
+        @test maximum(profiles[1]) > 20                    # there IS a halo out there
+        @test maximum(abs.(profiles[1] .- profiles[2])) <= 2.0
+        @test _rr_no_truncation()
+    end
+
+    @testset "Sharpen's undershoot is as wide at every size" begin
+        profiles = Vector{Float64}[]
+        for (width, height) in (_RR_SIZES[1], _RR_SIZES[4])
+            ppu = width / _RR_FW
+            grey = Rectangle(width = _RR_FW / 2 + 1, height = _RR_FH + 2)
+            set_fill!(grey; color = "#4D4D4D", opacity = 1); set_stroke!(grey; width = 0)
+            move_to!(grey, Point3f(-_RR_FW / 4 - 0.5, 0, 0))
+            white = _rr_white(Rectangle(width = _RR_FW / 2 + 1, height = _RR_FH + 2))
+            move_to!(white, Point3f(_RR_FW / 4 + 0.5, 0, 0))
+            red, = _rr_layer_channel(width, height, [Layer(grey, white; effects = [Sharpen(0.6; sigma = 0.3)])];
+                                     channel = 1)
+            xs = ((0:width-1) .+ 0.5 .- width / 2) ./ ppu
+            push!(profiles, _rr_interp(range(-1.2, -0.05; length = 47), xs, red[:, height ÷ 2 + 1]))
+        end
+        @test minimum(profiles[1]) < 0.8 * 0x4D            # there IS an undershoot
+        @test maximum(abs.(profiles[1] .- profiles[2])) <= 3.0
+        @test _rr_no_truncation()
+    end
+
+    @testset "a wide blur stays on its side of the camera edge" begin
+        # σ past the kernel (25.2 px at 256 wide): a full-height strip 36 px into
+        # the frame reaches neither the other half nor below Φ(35.5/25.2) at the edge
+        width, height = 256, 144
+        σ = 1.4 * width / _RR_FW
+        for side in (-1, 1)
+            tile = _rr_white(Rectangle(width = 4, height = _RR_FH + 2))
+            move_to!(tile, Point3f(side * _RR_FW / 2, 0, 0))
+            a, = _rr_layer_channel(width, height, [Layer(tile; effects = [Blur(1.4)])])
+            opposite = side < 0 ? a[width÷2+1:end, :] : a[1:width÷2, :]
+            @test all(iszero, opposite)
+            edge = a[side < 0 ? 1 : width, height ÷ 2 + 1]
+            @test abs(edge - 255 * _rr_phi(35.5, σ)) <= 2.0
+        end
+        @test _rr_no_truncation()
     end
 end
 

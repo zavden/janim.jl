@@ -12,9 +12,11 @@
 # pixels.
 #
 # Two numbers behind it: the kernel radius is `ceil(3σ)` (three sigmas cover
-# 99.7% of the mass) clamped to 63, and below σ = 0.3 px the pass is SKIPPED —
-# it would be imperceptible, and skipping keeps σ → 0 continuous instead of
-# quantising to a one-pixel kernel.
+# 99.7% of the mass) up to 63 — a wider σ runs as a tent and a Gaussian
+# sampled every few pixels, so the blur stays the one you asked for at any
+# resolution — and below σ = 0.3 px the pass is SKIPPED — it would be
+# imperceptible, and skipping keeps σ → 0 continuous instead of quantising to
+# a one-pixel kernel.
 #
 #   julia --project=. examples/tutorial/c3_02_blur_and_glow/01_blur_basics.jl
 

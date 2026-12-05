@@ -44,8 +44,9 @@ function construct(scene)
     card(raw"G_{\mu\nu} = 8 \pi G \, T_{\mu\nu}", "#F0A045", Point3f(1.8, 0.8, DEPTHS[4])),
     card(raw"\Delta S \geq 0", "#FF3D8B", Point3f(3.6, 1.7, DEPTHS[5])),
   ]
-  # σ in scene units: 0.23 is ~21 px at 720p, the largest radius the
-  # compositor kernel computes in full (asking for more only warns and truncates)
+  # σ in scene units: 0.23 is ~21 px at 720p, what the compositor kernel
+  # held in one pass when this demo was tuned (a larger σ is just as exact
+  # now: it takes a second pass per axis)
   dofs = [Dof(; aperture = 0.22, max_sigma = 0.23) for _ in cards]
 
   title = TextMobject(

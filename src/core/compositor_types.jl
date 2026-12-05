@@ -313,7 +313,10 @@ _sigma_px(cg, σ::Float64, in_pixels::Bool) =                # any compositor wi
 
 function _gauss_weights(sigma::Float64)
     # `uniform float weights[64]` in the blur shader is the hard wall, so the
-    # truncation is announced rather than silent. The boundary: σ = 21 px asks
+    # truncation is announced rather than silent. The compositor's own
+    # Gaussians never reach it: a σ past the wall goes through
+    # `_gaussian_hv!` (backend/wgpu/compositor.jl), a tent and a strided
+    # Gaussian that each fit. The boundary: σ = 21 px asks
     # for exactly 63 and stays quiet; 21.01 px speaks. The weights keep the
     # TRUE σ, renormalised over the radius that fits — a truncated-but-right
     # Gaussian, not a different one.

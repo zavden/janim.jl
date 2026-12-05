@@ -644,6 +644,99 @@ function _blur_to!(cg::GPUCompositor, rv::GPURenderVM, src::Int, radius::Int, we
     end
 end
 
+# ── Gaussians of any width ──────────────────────────────────────────────
+#
+# The blur pass reads 64 weights (quad.wgsl): radius 63, so a Gaussian fits
+# it while ceil(3σ) ≤ 63, σ ≤ 21 px. A σ in scene units grows with the
+# resolution, so a cut there moved with it: `Blur(0.3)` is 18 px at 854 wide
+# and 54 px at 2560, and the draft came out softer than the film. A σ that
+# fits takes exactly the passes it always took; a wider one runs as two
+# passes that fit, on each axis: a tent of 2s − 1 px, then the Gaussian of
+# √(σ² − (s² − 1)/6) / s sampled every s px. Every pass stays on the
+# existing slots and fragments.
+
+const _KERNEL_RADIUS = 63
+
+_fits(σ) = ceil(3 * Float64(σ)) <= _KERNEL_RADIUS
+
+"""
+    _wide_kernels(σ) → (s, tent, gauss) or nothing
+
+A Gaussian of `σ` px past the kernel as two kernels that fit it, or
+`nothing` past ~1300 px. A tent of 2s − 1 px (two boxes of s, radius s − 1),
+then the Gaussian of σs = √(σ² − (s² − 1)/6) / s sampled every s px: the tent
+makes the strided samples their linear interpolation, so the pair is the
+Gaussian of σ px to 0.3 of an 8-bit level on an edge — what the 3σ
+truncation of every kernel here costs — at any σ. The odd s nearest √(3σ)
+costs the fewest taps; s shrinks while σs < 4 px, where the interpolation
+would show. `tent` and `gauss` are (radius, weights).
+"""
+function _wide_kernels(σ::Float64)
+    s = max(3, 2 * round(Int, (sqrt(3σ) - 1) / 2) + 1)
+    while s > 3 && σ * σ - (s * s - 1) / 6 < 16 * s * s
+        s -= 2
+    end
+    while !_fits(sqrt(σ * σ - (s * s - 1) / 6) / s)
+        s += 2
+    end
+    s - 1 > _KERNEL_RADIUS && return nothing
+    tent = Float32[(s - j) / (s * s) for j in 0:s-1]
+    return s, (s - 1, tent), _gauss_weights(sqrt(σ * σ - (s * s - 1) / 6) / s)
+end
+
+"One blur pass of `kernel` = (radius, weights) along `step` (uv per tap) from `src` onto `dst`."
+_blur_pass!(cg::GPUCompositor, rv::GPURenderVM, dst::Int, src::Int, step, kernel) =
+    _quad!(cg, rv, :blur, dst; a = src,
+           params = QuadParams(f0 = (Float32(step[1]), Float32(step[2])), i0 = (kernel[1],), w = kernel[2]))
+
+"""
+The separable Gaussian of `σ` px written back into `cur`, which is returned,
+as `_blur_hv!` does. A σ that fits the kernel takes `_blur_hv!` itself, the
+same passes to the bit; a wider one the pair of `_wide_kernels` on each axis;
+past ~1300 px two Gaussians of σ/√2, which are one of σ.
+"""
+function _gaussian_hv!(cg::GPUCompositor, rv::GPURenderVM, cur::Int, σ::Float64)
+    _fits(σ) && return _blur_hv!(cg, rv, cur, _gauss_weights(σ)...)
+    wide = _wide_kernels(σ)
+    if wide === nothing
+        half = σ / sqrt(2)
+        return _gaussian_hv!(cg, rv, _gaussian_hv!(cg, rv, cur, half), half)
+    end
+    s, tent, gauss = wide
+    for step in ((1 / cg.width, 0.0), (0.0, 1 / cg.height))
+        tmp = _scratch(cg, cur)
+        _blur_pass!(cg, rv, tmp, cur, step, tent)
+        _blur_pass!(cg, rv, cur, tmp, (s * step[1], s * step[2]), gauss)
+    end
+    return cur
+end
+
+"The Gaussian of `src` into another slot, `src` kept (the Sharpen's blurred copy); returns the slot."
+function _gaussian_to!(cg::GPUCompositor, rv::GPURenderVM, src::Int, σ::Float64)
+    _fits(σ) && return _blur_to!(cg, rv, src, _gauss_weights(σ)...)
+    return _with_live(cg, src) do
+        _gaussian_hv!(cg, rv, _quad!(cg, rv, :copy, _scratch(cg, src); a = src), σ)
+    end
+end
+
+"A one-dimensional Gaussian of `σ` px along `step` (uv per pixel) from `src` into a new slot."
+function _gaussian_1d!(cg::GPUCompositor, rv::GPURenderVM, src::Int, σ::Float64, step)
+    _fits(σ) && return _blur_pass!(cg, rv, _scratch(cg, src), src, step, _gauss_weights(σ))
+    wide = _wide_kernels(σ)
+    if wide === nothing
+        half = σ / sqrt(2)
+        first = _gaussian_1d!(cg, rv, src, half, step)
+        return _with_live(cg, src) do
+            _gaussian_1d!(cg, rv, first, half, step)
+        end
+    end
+    s, tent, gauss = wide
+    first = _blur_pass!(cg, rv, _scratch(cg, src), src, step, tent)
+    return _with_live(cg, src) do
+        _blur_pass!(cg, rv, _scratch(cg, first), first, (s * step[1], s * step[2]), gauss)
+    end
+end
+
 """
     _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef, src::Int) → Int
 
@@ -656,7 +749,7 @@ return it; never write `src`.
 function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::Blur, src::Int)
     σ = _sigma_px(cg, ef.sigma, ef.in_pixels)
     σ < 0.3 && return src                     # imperceptible: continuity towards σ=0
-    return _blur_hv!(cg, rv, src, _gauss_weights(σ)...)
+    return _gaussian_hv!(cg, rv, src, σ)
 end
 
 _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::Dof, src::Int) =
@@ -675,7 +768,6 @@ end
 function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::DirectionalBlur, src::Int)
     σ = _sigma_px(cg, ef.sigma, false)
     σ < 0.3 && return src
-    radius, weights = _gauss_weights(σ)
     c, s = cos(ef.angle), sin(ef.angle)
     if cg.flip_y
         # A Scene's textures hold the picture top row first, so the scene's
@@ -684,9 +776,7 @@ function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::DirectionalBlur,
         # sums its taps in the same order as before, to the bit.
         c, s = abs(s) > abs(c) ? (-c, s) : (c, -s)
     end
-    step_uv = (Float32(c / cg.width), Float32(s / cg.height))
-    return _quad!(cg, rv, :blur, _scratch(cg, src); a = src,
-                  params = QuadParams(f0 = step_uv, i0 = (radius,), w = weights))
+    return _gaussian_1d!(cg, rv, src, σ, (c / cg.width, s / cg.height))
 end
 
 function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::RadialBlur, src::Int)
@@ -705,9 +795,9 @@ function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::Bloom, src::Int)
         for σ in (σ0, 2σ0, 4σ0)               # the pyramid of blurs
             bright = _quad!(cg, rv, :bright, _scratch(cg, src); a = src,
                             params = QuadParams(f0 = (Float32(ef.threshold),)))
-            # `_gauss_weights` truncates the true Gaussian and says so when
-            # the wall bites
-            _blur_hv!(cg, rv, bright, _gauss_weights(σ)...)
+            # the 4σ level is past the 63-px kernel at every size with
+            # the default σ: `_gaussian_hv!` takes it in two passes per axis
+            _gaussian_hv!(cg, rv, bright, σ)
             other = hp == 5 ? 6 : 5
             if first
                 # ADD2 over the cleared halo, `min(0 + 1·B, 1)`, is `min(B, 1)`
@@ -788,7 +878,7 @@ function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::Sharpen, src::In
     ef.amount <= 0 && return src
     σ = _sigma_px(cg, ef.sigma, false)
     σ < 0.3 && return src                     # no blur to subtract
-    blurred = _blur_to!(cg, rv, src, _gauss_weights(σ)...)
+    blurred = _gaussian_to!(cg, rv, src, σ)
     return _with_live(cg, blurred) do
         _quad!(cg, rv, :sharpen, _scratch(cg, src); a = src, b = blurred,
                params = QuadParams(f0 = (Float32(ef.amount),)))
