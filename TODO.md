@@ -8,12 +8,6 @@ An item leaves this file when it is settled.
 
 ## Documentation and examples
 
-- **`api_animation.md` is close to Documenter's size limit.** Its generated
-  page is 191 KiB (2026-11-22, after Code, the composed animations and
-  Wiggle); `makedocs` fails above `size_threshold = 200` KiB. The composed
-  animations already went to their own page (`api_composed.md`) for this
-  reason. The next animation docstrings should go to a new page, or the
-  page should be split by family.
 - **Motion blur in video is described but does not exist.** `Scene` refuses
   `motion_blur > 1` and the CLI rejects `--motion-blur`; what exists is
   `render_frame_motion`, which averages several exposures into one still. The
@@ -100,6 +94,25 @@ An item leaves this file when it is settled.
   `PATH`'s (core 165 on Fedora and Homebrew). `11_chase_camera` differs in 28
   frames at 54–58 dB with identical raw frames. Compare raw frames (the
   `_FRAME_TAP` harness), or pin the encoder on both sides.
+- **`get_graph_label` centres its label on the curve.** `get_graph_label`
+  moves the label's centre to the curve point plus `buff`·`direction`
+  (`src/core/axes.jl`), so a wide label sits on the curve. ManimGL 1.7 puts it
+  beside the point, along the curve's upward normal (`next_to`, then
+  `shift_onto_screen`), and ManimCE beside it in the given direction. Janim.py
+  does the same as here and lists it as a trap by design; following GL moves
+  every existing label, so it waits for a decision in both libraries.
+- **No `time_span` on animations.** Janim.py's animations take
+  `time_span=(start, end)`, and since 2026-12-05 its `AnimationGroup`,
+  `Succession` and `LaggedStartMap` honour it as ManimGL master does
+  (`b44ba3d4`); Janim.jl has no such keyword (a `MethodError`). Adding it is a
+  feature of its own, with the group's clock mapped through the span.
+- **Two small differences the 2026-12 round left between the twins.**
+  `plot!(ax, graph, f)` without an `x_range` re-samples over the graph's own
+  first and last x, read from its points, so a path drawn by hand keeps its
+  range; Janim.py's `update_graph` reads the domain `plot` recorded and lays a
+  hand-made path over the whole axis. And `set_fill!` on a `Group` reaches its
+  `DotCloud`s here, while Janim.py's reaches only the vector members (its
+  `llms.txt` says so). Either library can follow the other.
 - **`Code` follows the Pygments that is installed.** Janim.py pins
   pygments 2.21.0; Janim.jl runs whatever `pygmentize` the `PATH` has. Under
   the same version the two build the same listing: the same points and the
