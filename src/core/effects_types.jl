@@ -239,7 +239,7 @@ CRT(; intensity::Real = 1.0, scanlines::Real = 240, scan_depth::Real = 0.35,
         Float64(mask), Float64(curvature), Float64(vignette), Float64(roll))
 
 """
-    VHS(; intensity=0.5, seed=1, rate=2, chroma_bleed=0.15, jitter=0.04,
+    VHS(; intensity=0.5, seed=1, rate=2, chroma_bleed=0.30, jitter=0.04,
           noise=0.12, head_switch=0.08)
 
 Video tape: per-LINE horizontal jitter, chroma smearing, tape noise, and the
@@ -252,7 +252,10 @@ torn band at the bottom of the picture where the head switches.
 - `head_switch` — height of the torn band as a fraction of the frame; the tear
   starts exactly at that row.
 - `rate` — frames the pattern is held for (the frame clock).
-- `intensity` — master dial; **0 is an exact no-op**.
+- `intensity` — master dial; **0 is an exact no-op**. It scales every part
+  alike — the jitter, the head-switch tear, the noise and the colour smear —
+  so the smear reaches `chroma_bleed × intensity` scene units: 0.30 × 0.5 =
+  0.15 with the defaults, what a default `VHS()` always smeared.
 
 The chroma smear keeps each pixel's OWN luma and takes only the neighbours'
 colour, which is what a tape does — and it means that over a **greyscale**
@@ -269,7 +272,7 @@ mutable struct VHS
     current_frame::Int      # ← the frame clock
 end
 VHS(; intensity::Real = 0.5, seed::Integer = 1, rate::Integer = 2,
-    chroma_bleed::Real = 0.15, jitter::Real = 0.04, noise::Real = 0.12,
+    chroma_bleed::Real = 0.30, jitter::Real = 0.04, noise::Real = 0.12,
     head_switch::Real = 0.08) =
     VHS(Float64(intensity), Int(seed), Int(rate), Float64(chroma_bleed),
         Float64(jitter), Float64(noise), Float64(head_switch), 0)

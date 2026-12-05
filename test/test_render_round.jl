@@ -347,6 +347,56 @@ struct _RRUpperHalf end
 Janim._apply_effect!(cg::Janim.GPUCompositor, rv::Janim.GPURenderVM, ::_RRUpperHalf, src::Int) =
     Janim._quad!(cg, rv, :test_upper_half, Janim._scratch(cg, src); a = src)
 
+# ── 8 · VHS's intensity scales its chroma bleed too (Janim.py 5af66bb, 1c5ddf9) ─
+#
+# The shader multiplied the jitter, the tear and the noise by `intensity` but
+# not the colour smear: at intensity 0.01 the smear was already at full
+# strength. Now it is multiplied too, and the default chroma_bleed is 0.30 so
+# that a default VHS() (intensity 0.5) smears 0.15 as it always did.
+
+"Colour bars, a translucent disc and text: alpha above 1 at fill edges, partial coverage, colour."
+function _rr_dials_content()
+    bars = VGroup()
+    for (k, c) in enumerate(("#FF3D8B", "#FFD25E", "#39D0FF", "#7FDD58", "#FFFFFF", "#8A5CF6", "#F0A045", "#222222"))
+        r = Rectangle(width = 0.9, height = 5.0)
+        set_fill!(r; color = c, opacity = 1)
+        set_stroke!(r; width = 0)
+        move_to!(r, Point3f(-4.5 + 0.9 * (k - 1), 0, 0))
+        add!(bars, r)
+    end
+    disc = Circle(radius = 1.4)
+    set_fill!(disc; color = "#58C4DD", opacity = 0.6)
+    set_stroke!(disc; color = "#FFFFFF", width = 4)
+    move_to!(disc, Point3f(3.2, 0.5, 0))
+    label = TextMobject("identity"; size = 0.6)
+    move_to!(label, Point3f(3.2, -2.5, 0))
+    return Mobject[bars, disc, label]
+end
+
+"Top-down RGB (Int) of the content with `effects` in a Scene's route, and the quad passes the effects cost."
+function _rr_frame_and_passes(effects; w = 640, h = 360)
+    cam = Camera(width = w, height = h)
+    rv = Janim.setup_render_vm(w, h)
+    cg = Janim.setup_compositor(w, h)
+    try
+        comp = Composition(Layer(_rr_dials_content()...); background = (0.02, 0.03, 0.05, 1))
+        render_composition(comp, cam; rv, cg, flip_y = true)
+        q0 = Janim._GPU_QUADS[]
+        render_composition(comp, cam; rv, cg, flip_y = true)
+        plain = Janim._GPU_QUADS[] - q0
+        comp = Composition(Layer(_rr_dials_content()...; effects = collect(Any, effects));
+                           background = (0.02, 0.03, 0.05, 1))
+        q0 = Janim._GPU_QUADS[]
+        pixels = Int.(render_composition(comp, cam; rv, cg, flip_y = true))
+        return pixels, Janim._GPU_QUADS[] - q0 - plain
+    finally
+        Janim.close_compositor!(cg)
+        Janim.close_render_vm!(rv)
+    end
+end
+
+_rr_vhs(intensity, chroma) = VHS(; intensity, chroma_bleed = chroma, jitter = 0.0, noise = 0.0, head_switch = 0.0)
+
 @testset "Render round" begin
 
 @testset "dash tips: a collapsed head leaves the normal finite (98b7101)" begin
@@ -876,6 +926,30 @@ end
         for (name, image) in _rr_routes(Layer(full; effects = [_RRUpperHalf()]))
             @test minimum(image[1:_RR_H÷2-1, :]) == 255 && maximum(image[_RR_H÷2+2:end, :]) == 0
         end
+    end
+end
+
+@testset "VHS: the master dial scales the smear (5af66bb, 1c5ddf9)" begin
+    plain, _ = _rr_frame_and_passes([])
+    @testset "chroma_bleed follows intensity" begin
+        # only the smear acting: VHS(intensity = k, chroma_bleed = c) is VHS(intensity = 1, chroma_bleed = k·c)
+        half, _ = _rr_frame_and_passes([_rr_vhs(0.5, 0.3)])
+        full, _ = _rr_frame_and_passes([_rr_vhs(1.0, 0.15)])
+        @test half == full
+        faint, _ = _rr_frame_and_passes([_rr_vhs(0.001, 0.3)])
+        strong, _ = _rr_frame_and_passes([_rr_vhs(1.0, 0.3)])
+        @test maximum(abs.(faint .- plain)) <= 1         # at 0.001 the smear is gone
+        @test maximum(abs.(strong .- plain)) > 40
+    end
+    @testset "a default VHS() smears as before the master dial" begin
+        default = VHS()
+        @test (default.intensity, default.chroma_bleed) == (0.5, 0.30)
+        @test default.chroma_bleed * default.intensity == 0.15
+        smear_only = (; jitter = 0.0, noise = 0.0, head_switch = 0.0)
+        pixels, _ = _rr_frame_and_passes([VHS(; smear_only...)])
+        before, _ = _rr_frame_and_passes([VHS(; intensity = 1.0, chroma_bleed = 0.15, smear_only...)])
+        @test pixels == before                            # ×0.5 and ×1 are exact in Float32
+        @test maximum(abs.(pixels .- plain)) > 40
     end
 end
 

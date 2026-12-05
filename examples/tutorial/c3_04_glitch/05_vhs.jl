@@ -1,6 +1,6 @@
 # Course 3 · 4.5 — VHS
 #
-#     VHS(; intensity = 0.5, seed = 1, rate = 2, chroma_bleed = 0.15,
+#     VHS(; intensity = 0.5, seed = 1, rate = 2, chroma_bleed = 0.30,
 #           jitter = 0.04, noise = 0.12, head_switch = 0.08)
 #
 # Video tape: per-LINE horizontal jitter, chroma smearing, tape noise, and the
@@ -16,7 +16,9 @@
 #   head_switch   the height of the torn band as a fraction of the frame; the
 #                 tear starts exactly at that row.
 #   rate          how many frames the pattern is held for.
-#   intensity     master dial; 0 is an exact no-op.
+#   intensity     master dial; 0 is an exact no-op. It scales every part,
+#                 the smear too: the smear reaches chroma_bleed × intensity,
+#                 0.15 with the defaults (0.27 at the 0.9 used here).
 #
 #   julia --project=. examples/tutorial/c3_04_glitch/05_vhs.jl
 

@@ -155,7 +155,7 @@ see [3D and the camera](three_d.md).
 ```julia
 Glitch(; intensity = 0.5, seed = 1, rate = 3, rgb_shift = 0.05, slices = 12, block = 0.3)
 CRT(; scanlines = 240, scan_depth = 0.35, mask = 0.3, curvature, vignette, roll)
-VHS(; chroma_bleed = 0.15, jitter = 0.04, noise, head_switch)
+VHS(; intensity = 0.5, chroma_bleed = 0.30, jitter = 0.04, noise, head_switch)
 ColorAdjust(; brightness = 1.0, contrast = 1.0, saturation = 1.0, hue = 0.0)
 Pixelate(size = 0.2)
 Vignette(; amount = 0.5, radius = 0.5, feather = 0.4)
@@ -180,6 +180,11 @@ make the dials predictable:
 
 Two of them reward being animated from an updater: `CRT`'s `roll` is a
 television losing sync, and `Wave`'s `phase` is a travelling wave.
+
+`VHS`'s `intensity` is its master dial: it scales the jitter, the
+head-switch tear, the noise and the colour smear alike, so the smear reaches
+`chroma_bleed × intensity` scene units. The defaults (`intensity = 0.5`,
+`chroma_bleed = 0.30`) smear 0.15, what a default `VHS()` always smeared.
 
 Places and directions are the scene's in every route — a Scene's video,
 `render_frame`, [`render_composition`](@ref) and `read_layer_rgba`:

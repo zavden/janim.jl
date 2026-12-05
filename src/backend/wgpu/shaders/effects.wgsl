@@ -126,7 +126,7 @@ fn fs_vhs(in: QuadOut) -> @location(0) vec4<f32> {
     let rate = P.i0.z;
     let intensity = P.f0.x;
     let jitter_x = P.f0.y;
-    let chroma_x = P.f0.z;
+    let chroma_x = P.f0.z * intensity;              // the master dial scales the smear like the rest
     let noise_amt = P.f0.w;
     let head_switch = P.f1.x;
     let t = janim_frame_step(frame, rate);

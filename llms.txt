@@ -588,7 +588,10 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 - Compositor: Layer, Composition, use_composition!, Mask, crop, BoxBlur,
   Bloom, Dof, and the editor effects: Glitch(; intensity, seed, rate,
   rgb_shift, slices, block), CRT(; scanlines, scan_depth, mask, curvature,
-  vignette, roll) and VHS(; chroma_bleed, jitter, noise, head_switch).
+  vignette, roll) and VHS(; intensity, chroma_bleed, jitter, noise,
+  head_switch) — VHS's intensity (0.5) is its master dial and scales every
+  part, the colour smear too: the smear reaches chroma_bleed (0.30) ×
+  intensity, 0.15 scene units by default.
   Plus the cheap family: ColorAdjust(; brightness, contrast, saturation, hue),
   Pixelate(size), Vignette(; amount, radius, feather), Grain(; amount, seed),
   ChromaticAberration(amount), Sharpen(amount; sigma), Wave(; amplitude,
