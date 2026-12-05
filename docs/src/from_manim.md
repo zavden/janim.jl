@@ -52,6 +52,8 @@ unit of address**, one scene per file, and the function must be called
 | `m.copy()` / `m.become(o)` | `copy(m)` / `become!(m, o)` |
 | `m.set_z_index(1)` | `set_z_index!(m, 1)` |
 | `self.camera.frame` (GL: `self.frame`) | `scene.frame` |
+| `self.set_camera_orientation(phi=70*DEGREES, theta=-30*DEGREES)` (CE) | `reorient!(scene.frame, 60, 70)` — θ FIRST, in degrees, and CE's θ PLUS 90°: CE rests at θ = −90°, GL and Janim at 0° (CE's rotation `rot_x(−φ) rot_z(−θ − 90°)` is the view of `reorient!(θ + 90, φ)` exactly; the literal `reorient!(θ, φ)` is a quarter turn away). From GL, `reorient(θ, φ)` is literal |
+| `self.move_camera(phi=…, theta=…)` (CE) | `play!(scene, animate(scene.frame, (reorient!, θ + 90, φ)))` |
 | `self.embed()` | `live("scene.jl")` |
 | `checkpoint_paste()` | `checkpoint!(scene, "label")` + `--from label` |
 | `config.frame_rate = 60` | `Scene(construct; fps = 60, …)` |

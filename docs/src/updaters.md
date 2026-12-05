@@ -36,10 +36,21 @@ end)
 
 Pass `call = false` to skip the initial call.
 
-### 2 · Points made in an updater re-stamp the factory style
+### 2 · Points rebuilt from empty take the factory style
 
-A mobject whose points are rebuilt every frame must be BORN with its final
-style. A `set_fill!` afterwards, or a fade, writes on water.
+A mobject whose points are made every frame must be BORN with its final
+style. How much is lost otherwise depends on how the updater writes them
+(measured on the pixels in the middle of a FadeOut):
+
+- REWRITING the points — `set_points_as_corners!`, `set_points_smoothly!`,
+  even with a new count, `put_start_and_end_on!` — keeps each point's style:
+  a later gradient, a `set_stroke!` and the fade all show.
+- Rebuilding from EMPTY — `clear_points!` then new points,
+  `set_points_by_ends!` — refills the style from the factory one, which only
+  the scalar setters update: a fade is undone every frame and a gradient
+  collapses to its last colour, while `set_stroke!(m; color = RED)` survives.
+- [`always_redraw`](@ref) adopts the whole style of what its function
+  returns, so its function builds the mobject COMPLETE.
 
 ```julia
 trail = VMobject(; color = YELLOW, stroke_width = 3)   # right
@@ -48,8 +59,9 @@ add_updater!(trail, m -> set_points_smoothly!(m, history))
 
 ### 3 · Freeze before fading out
 
-An updater that keeps writing while [`FadeOut`](@ref) runs undoes the fade
-every frame. The idiom is a flag the updater checks:
+An updater that rebuilds or restyles its mobject while [`FadeOut`](@ref)
+runs undoes the fade every frame (trap 2), and one that only moves it keeps
+moving while it fades. The idiom is a flag the updater checks:
 
 ```julia
 alive = Ref(true)
@@ -91,9 +103,10 @@ This is the central idiom for a graph being traced, a parameter being swept, a
 counter running: ONE animated number, and everything else follows it through
 updaters. [`increment_value!`](@ref) adds to it.
 
-[`DecimalNumber`](@ref) is the number as text, and it re-centres on its
-previous centre when the value changes — so a counter going 9.9 → 10.0 does not
-jump sideways as it gains a digit:
+[`DecimalNumber`](@ref) is the number as text, and it keeps its LEFT edge
+where it was when the value changes (`edge_to_fix = LEFT`, ManimGL's) — so a
+counter going 9.9 → 10.0, or gaining a minus sign, grows to the right
+instead of pushing its digits outwards; `edge_to_fix = ORIGIN` re-centres:
 
 ```julia
 counter = DecimalNumber(0.0; num_decimal_places = 1)

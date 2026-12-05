@@ -198,6 +198,21 @@ bring_to_back!(g, child)
 Equal z keeps insertion order, so a scene that never sets one draws exactly as
 it always did.
 
+`set_z_index!` is recursive (`recurse = false` sets the root alone). What it
+orders:
+
+- **Roots among all roots, whenever they are drawn.** A root halo at z = −1
+  goes under the grid added before it too; to back one formula only, add the
+  halo right before it. ManimCE and ManimGL's post-WebGPU renderer do the
+  same. ManimGL 1.7, the version Janim ports, sorts the roots only when
+  something is added (`scene.add`), so there a halo lowered after it was
+  added stays on top.
+- **A child among its siblings only.** In a group, a child at z = 1 draws
+  over its siblings and stays in its parent's slot: `VGroup(a, b)` with `a`
+  raised and a root `c` after it draws b, a, c. CE and post-WebGPU GL sort
+  one flattened list (b, c, a: the child rises over every other root);
+  GL 1.7 reads no child's z (a, b, c).
+
 **`bring_to_back!` also moves the UPDATE order.** A [`TracedPath`](@ref) sent
 to the back reads last frame's position and lags exactly one frame behind. When
 a mobject's updater reads state another updater writes, use

@@ -372,10 +372,11 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   hands `kw` to each child.
   THE DEFAULTS ARE ManimGL's, and the other behaviour is one explicit keyword
   away: `ShowCreation` staggers a group (`lag_ratio = 1.0`;
-  `0.0` for all at once) and gives every curve of a path the same time
-  (`by_length = true`: a steady speed along each path's arc length; `Uncreate`
-  takes it too) · `play!(a, b; run_time = T)` gives T to EACH
-  animation, GL's `update_rate_info` — `AnimationGroup(a, b; run_time = T)`
+  `0.0` for all at once) and gives every curve of a path the same time, as
+  GL does (`by_length = true` is Janim's own: a steady speed along each
+  path's arc length; `Uncreate` takes it too) · `play!(a, b; run_time = T)`
+  gives T to EACH animation, GL's `update_rate_info` —
+  `AnimationGroup(a, b; run_time = T)`
   is the form that shares T · `LaggedStartMap` lasts 2.0 s (`run_time = -1`
   computes it) · `set_z_index!` recurses (`recurse = false`) · `DashedLine`
   cuts `dash_length = 0.05` with GL's `ceil` count, 30 dashes in 3 units ·
@@ -434,9 +435,26 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   exponential_decay, not_quite_there, squish_rate_func, and the easings.net
   family ease_{in,out,in_out}_{sine,quad,cubic,quart,quint,expo,circ,back,
   elastic,bounce}.
-- Updaters: add_updater!(m, (m, dt) -> …) — rule: inside an updater that
-  creates points, the mobject must be born with its final style (new points
-  re-stamp the factory style).
+- Updaters: add_updater!(m, (m, dt) -> …) — rule: a mobject whose points are
+  made inside an updater must be BORN with its final style. Measured (pixels
+  in the middle of a FadeOut): an updater that REWRITES points
+  (set_points_as_corners!, even with a new count, put_start_and_end_on!)
+  keeps each point's style, so a later gradient, set_stroke! and the fade all
+  show; one that rebuilds from EMPTY (clear_points! then points,
+  set_points_by_ends!) refills the rows from the factory style, which only
+  the SCALAR setters update — a fade is undone every frame and a gradient
+  collapses to its last colour, while set_stroke!(m; color = RED) survives —
+  and always_redraw adopts the whole style of what f() returns (a fade on it
+  does nothing). always_redraw and TracedPath handle the rule for you.
+- Paths by hand: raw set_points!(m, points) is anchor, handle, anchor, …:
+  2k + 1 points for k curves, or none; an even count is an ArgumentError on
+  that line (GL asserts it), and append_points! must leave an odd count.
+  Stacking pieces, keep each junction once: [get_points(a);
+  get_points(b)[2:end]]. Every point entry (set_points!, append_points!,
+  set_points_as_corners!, set_anchors_and_handles!, add_subpath!, a mesh's
+  and a cloud's set_points!) reads (x, y, z): Point3f, 3-tuples, one bare
+  point, a flat list of coordinates or a matrix by rows; 2-D points raise
+  ("give 2-D points a z first").
 - Text: Tex(formula; via=:math|:latex|:typst, font_size=48), TextMobject(s; font,
   t2c=Dict("word"=>YELLOW, 2:5=>RED), t2w=Dict("word"=>:bold)).
 - Numbers: DecimalNumber(x; num_decimal_places=2, unit, include_sign,
@@ -519,6 +537,15 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   siblings stay, what was not on stage is added, and a root is never listed
   twice). Stable: equal z keeps insertion order; z sorts the DRAWING and
   never `submobjects`, so Transform still pairs children by position.
+  set_z_index! is recursive. ROOTS are sorted among all roots whenever they
+  are drawn: a root halo at z = -1 goes under the grid added before it too
+  (to back one formula only, add the halo right before it). ManimCE and
+  ManimGL's post-WebGPU renderer do the same; ManimGL 1.7, the version
+  Janim ports, sorts the roots only when something is added and reads no
+  child's z. A CHILD is sorted among its siblings only, where CE and
+  post-WebGPU GL sort one flattened list: a child at z = 1 rises over every
+  other root there, over its siblings here (Janim draws [b, a, c] where
+  CE draws [b, c, a]).
   add_to_back!(parent, mobs...) adds NEW children first (underneath); one that
   is already a child stays where it is, as in GL — bring_to_back! moves it.
   space_out_submobjects!(g, 1.5) pushes children apart without growing them.
@@ -695,8 +722,45 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   `turn_animation_into_updater(anim; cycle)` runs it as an updater.
 - Updater + SciML integrator: keep the integrator outside and put `dt > 0 &&`
   before step! (registration calls with dt=0).
-- Freeze updaters (Ref{Bool}) before a FadeOut of the mobject. The FadeOut
-  hands it back intact: a later ShowCreation/FadeIn shows the real thing.
+- Freeze an updater (Ref{Bool}) before a FadeOut of its mobject: one that
+  rebuilds from empty or restyles (and an always_redraw) undoes the fade
+  every frame, and one that only moves keeps moving while it fades. The
+  FadeOut hands the mobject back intact: a later ShowCreation/FadeIn shows
+  the real thing.
+
+## By design: traps that stay
+
+Each of these looks like a bug and is a decision; each has its way round
+(checked in Janim.jl, 2026-12-05).
+
+- Tex(f; via = :latex) and LMathTex pass a body that starts with `\begin{`
+  through as it is: `align*` works, but `cases`, `aligned` and `pmatrix`
+  need math mode and fail with "Missing $"; wrap them in braces,
+  raw"{\begin{cases}…\end{cases}}". (The default :math route covers no
+  environment, and says so.)
+- On the :latex route keys can break LaTeX: isolating `(` inside `\Bigl(`
+  or `\left(` is a "Missing delimiter" error (leave those brackets unkeyed),
+  and isolating `=` and `+` drops their math spacing ("a = b + c" comes out
+  26 % narrower, 1.886 → 1.403). The :math route keeps the spacing.
+- TextMobject is ONE line: "\n" has no glyph and leaves a 0.33 em gap with
+  a warning; use Paragraph(lines...) or one TextMobject per line.
+- `path_arc` is ONE number for the whole morph (a vector is a TypeError);
+  arcs that differ point by point are an UpdateFromAlphaFunc of your own.
+- get_graph_label(ax, graph, text) CENTRES the label on the curve point
+  plus `buff`·`direction`, so a wide label sits on the curve: place it with
+  next_to! when that matters.
+- Translucent meshes are not depth-sorted (ManimGL sorts their triangles):
+  a 0.35-opacity Sphere added before a Cube hides the cube; add what is
+  inside first.
+- StreamLines colours by a FIXED `magnitude_range = (0, 2)` (VectorField
+  fits its own maximum), and AnimatedStreamLines rewrites the widths of the
+  very lines it is given, so they are nearly invisible after it: pass the
+  range, and build a second StreamLines (same arguments, same lines) for
+  the one you show again.
+- 854×480 (`-ql`) is not exactly 16:9: the 14.22 × 8 frame is mapped onto
+  it anyway (pixels 0.08 % wider than tall), so an 854×480 picture shown at
+  `height = FRAME_HEIGHT` is resampled; `stretch!(img, FRAME_WIDTH /
+  get_width(img), 1)` makes it exact.
 
 ## Corpus
 

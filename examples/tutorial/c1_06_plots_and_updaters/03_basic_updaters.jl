@@ -14,15 +14,22 @@
 #     ValueTracker(x)     a mobject with no points whose state is one number.
 #                         Animatable, so `animate(vt, (set_value!, 10))` works.
 #     DecimalNumber(x)    that number as glyphs; `set_number!` rebuilds them
-#                         and RE-CENTRES, so 9.9 → 10.0 does not jump sideways.
+#                         and keeps the LEFT edge where it was
+#                         (`edge_to_fix = LEFT`; `ORIGIN` would re-centre), so
+#                         a sign or a new digit grows to the right.
 #     always_redraw(f)    `f()` builds a mobject from scratch every frame and
 #                         the result is adopted with `become!` — so the scene,
 #                         the compositor and any group keep the SAME identity.
 #
 # THE RULE that costs an afternoon if you do not know it: a mobject whose
-# POINTS are created inside an updater must be born with its final style. New
-# points re-stamp the factory style, so styling it after the fact is undone on
-# the next frame. `always_redraw` and `TracedPath` handle it for you.
+# POINTS are created inside an updater must be born with its final style.
+# Rewriting its points keeps each point's style, but an updater that rebuilds
+# it from EMPTY (`clear_points!`, then new points) refills the style from the
+# factory one every frame: a gradient or a fade applied after the fact is
+# undone on the next frame (a plain `set_stroke!(m; color = RED)` survives,
+# because it updates the factory style too). `always_redraw` and `TracedPath`
+# handle it for you; `always_redraw` adopts the whole style of what `f()`
+# returns, which is why its `f` builds the mobject COMPLETE.
 #
 #   julia --project=. examples/tutorial/c1_06_plots_and_updaters/03_basic_updaters.jl
 

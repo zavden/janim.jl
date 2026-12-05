@@ -26,8 +26,10 @@
 #   3. `Text` → `TextMobject` and `MathTex`/`Tex` → `Tex(…; via = :math)`.
 #      The name changed because Julia's `Text` and `Matrix` are taken; the
 #      engine's `Tex` does NOT run LaTeX unless you ask for `via = :latex`.
-#   4. `config.frame_rate`, `manim.cfg` and `-ql` do not exist. Settings are
-#      `Scene` kwargs, and quality is `-r 854x480 --fps 30`.
+#   4. `config.frame_rate` and `manim.cfg` do not exist. Settings are
+#      `Scene` kwargs; the CLI's presets `-ql`, `-qm`, `-qh` and `-qk` are
+#      CE's sizes and rates (CE's `-qp` is `-qq` here, and `-qs` is a 640x360
+#      draft at 10 fps).
 #   5. `VGroup(*mobs)` → `VGroup(mobs...)`; `[…for…]` is a comprehension in
 #      both, but a NESTED Julia comprehension gives a MATRIX, not a flat list.
 #

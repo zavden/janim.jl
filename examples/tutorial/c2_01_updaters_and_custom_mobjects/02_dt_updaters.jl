@@ -15,11 +15,15 @@
 #   2. dt IS THE FRAME INTERVAL, not wall-clock time. At 30 fps it is exactly
 #      1/30 in production. That is what makes an updater deterministic.
 #   3. A mobject whose POINTS are built inside an updater must be born with
-#      its final style: new points re-stamp the factory style, so styling it
-#      afterwards is undone on the next frame.
+#      its final style. Rewriting points keeps each point's style, but
+#      rebuilding from EMPTY (`clear_points!`, `set_points_by_ends!`) refills
+#      it from the factory style every frame, so a gradient or a fade applied
+#      afterwards is undone on the next frame (a plain `set_stroke!`
+#      survives: it updates that style), and `always_redraw` adopts the whole
+#      style of the mobject its function returns.
 #   4. FREEZE an updater before fading its mobject out (a `Ref{Bool}` is
-#      enough). Otherwise the updater keeps re-stamping the default style and
-#      the fade has no visible effect.
+#      enough). Otherwise it keeps moving while it fades and, if it rebuilds
+#      or restyles (trap 3), the fade has no visible effect.
 #
 # `suspend_updating!` / `resume_updating!` do the same job for a whole
 # subtree, and `parallel = true` promises the scene that this updater touches
