@@ -148,7 +148,10 @@ user seed do not draw the same pattern.
 
 Keep the conventions the built-in effects follow: every dial's zero is an exact
 no-op (skip the pass), `rate` counts FRAMES, and geometric sizes are in scene
-units.
+units. And `in.uv` is the TEXTURE's coordinate, top-left first in a Scene and
+bottom-left first in `render_composition`/`read_layer_rgba`: a place or a
+direction goes through `janim_upright_uv(in.uv)` (y up in every route) and
+samples at `janim_texture_uv(p)` — see [the compositor](compositor.md).
 
 ## The backend seam
 

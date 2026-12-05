@@ -318,7 +318,9 @@ end
 #                   generic floats, four more, four ints, and the blur's 64
 #                   weights as sixteen vec4 — an `array<f32, 64>` is illegal
 #                   in a uniform (stride 16), so the shader reads
-#                   `w[i >> 2][i & 3]`. 304 bytes.
+#                   `w[i >> 2][i & 3]` — and the route's row order
+#                   (`flip_y`), which the compositor writes on every pass.
+#                   320 bytes.
 #
 # A ring is staged on the CPU as the frame is walked and goes up in ONE
 # `wgpuQueueWriteBuffer` before the submit. When a ring is full the
@@ -328,17 +330,23 @@ end
 
 """
 The parameters of one quad pass (group 0, binding 3 of quad_common.wgsl):
-`f0`, `f1` four floats each, `i0` four ints, `w` the 64 blur weights.
+`f0`, `f1` four floats each, `i0` four ints, `w` the 64 blur weights, and
+`flip_y`, the route's row order (1 in a Scene, where every texture holds the
+picture top row first), which the compositor writes on every pass
+(`_quad_view!`): an effect never sets it.
 """
 struct QuadParams
     f0::NTuple{4,Float32}
     f1::NTuple{4,Float32}
     i0::NTuple{4,Int32}
     w::NTuple{64,Float32}
+    flip_y::Int32
+    _pad::NTuple{3,Int32}       # the WGSL struct rounds up to its 16-byte alignment
 end
 
-const QUAD_PARAMS_BYTES = 304
-const QUAD_PARAMS_OFFSETS = (f0 = 0, f1 = 16, i0 = 32, w = 48)
+const QUAD_PARAMS_BYTES = 320
+const QUAD_PARAMS_OFFSETS = (f0 = 0, f1 = 16, i0 = 32, w = 48, flip_y = 304)
+const _PAD3I = (Int32(0), Int32(0), Int32(0))
 
 const _ZERO4 = (0f0, 0f0, 0f0, 0f0)
 const _ZERO4I = (Int32(0), Int32(0), Int32(0), Int32(0))
@@ -359,8 +367,11 @@ vector of up to 64 for `w`.
 function QuadParams(; f0 = _ZERO4, f1 = _ZERO4, i0 = _ZERO4I, w = nothing)
     pad4(t, z) = (t[1], length(t) >= 2 ? t[2] : z, length(t) >= 3 ? t[3] : z, length(t) >= 4 ? t[4] : z)
     return QuadParams(_f4(pad4(f0, 0f0)), _f4(pad4(f1, 0f0)), _i4(pad4(i0, Int32(0))),
-                      w === nothing ? _ZERO64 : _w64(w))
+                      w === nothing ? _ZERO64 : _w64(w), Int32(0), _PAD3I)
 end
+
+"`p` with the route's row order written in (the compositor's, on every pass)."
+_with_flip_y(p::QuadParams, flip_y::Bool) = QuadParams(p.f0, p.f1, p.i0, p.w, Int32(flip_y), _PAD3I)
 
 """
     ParamArena{T}

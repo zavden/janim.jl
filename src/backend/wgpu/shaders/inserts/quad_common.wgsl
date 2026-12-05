@@ -30,12 +30,25 @@
 // interpolate to the SAME bits in every pixel.
 // `textureSampleLevel(…, 0.0)` everywhere: no surface has mipmaps, and CRT
 // and VHS return in non-uniform control flow before they sample.
+//
+// Which way is UP depends on the route, and `P.flip_y` says which one is
+// running (the compositor writes it on every pass). A Scene (video,
+// render_frame, the live window) draws with flip_y = 1: every texture holds
+// the picture TOP row first, so uv (0, 0) is the top-left corner and uv.y
+// grows DOWN the picture. render_composition (flip_y = false, its default)
+// and read_layer_rgba hold it bottom row first. An effect with a place or a
+// direction in the picture works in janim_upright_uv(in.uv) — (0, 0) at the
+// bottom-left and y UP in every route, the scene's own orientation — and
+// samples at janim_texture_uv(p); with flip_y = 0 both are the identity to
+// the bit. Noise and pixel grids stay on the texture's own pixels
+// (`in.position`, row 0 first).
 
 struct QuadParams {
     f0: vec4<f32>,
     f1: vec4<f32>,
     i0: vec4<i32>,
     w: array<vec4<f32>, 16>,
+    flip_y: i32,
 };
 
 @group(0) @binding(0) var tex_a: texture_2d<f32>;
@@ -68,4 +81,14 @@ fn sample_a(uv: vec2<f32>) -> vec4<f32> {
 
 fn sample_b(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(tex_b, samp, uv, 0.0);
+}
+
+// texture uv → the picture's uv with y UP, in every route
+fn janim_upright_uv(uv: vec2<f32>) -> vec2<f32> {
+    return select(uv, vec2<f32>(uv.x, 1.0 - uv.y), P.flip_y == 1);
+}
+
+// the inverse: an upright uv → where to sample the texture (a flip is its own inverse)
+fn janim_texture_uv(p: vec2<f32>) -> vec2<f32> {
+    return janim_upright_uv(p);
 }

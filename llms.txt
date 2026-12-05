@@ -596,7 +596,12 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   EVERY dial's zero is an exact no-op (the pass is skipped), rate counts
   FRAMES, geometric sizes are in scene units, CRT's `roll` animated from an
   updater is a television losing sync, and Wave's `phase` animated is a
-  travelling wave. Layer(content; matte = :alpha|:luma|:alpha_inv|:luma_inv)
+  travelling wave. Places and directions are the scene's in every route (a
+  Scene, render_composition, read_layer_rgba): RadialBlur's center_point is
+  a point of the frame, DirectionalBlur's and Wave's angle runs
+  counterclockwise from +x, the VHS head-switch band tears the BOTTOM and a
+  positive CRT roll moves the picture DOWN; noise and pixel grids sit on the
+  texture's pixels. Layer(content; matte = :alpha|:luma|:alpha_inv|:luma_inv)
   consumes the NEXT layer as coverage: its whole picture (content or precomp,
   camera, effects, window, mask), not its opacity or blend.
 - A camera per layer: Layer(world; camera = zoom, window = display) —
@@ -811,4 +816,8 @@ makes `_tick!` fill it in), call `janim_noise_px(in.position.xy, frame,
 seed)` in the fragment (the noise insert is spliced in), and pass
 `Int32(ef.current_frame)` and `_noise_seed(ef, ef.seed)` in `P.i0` — the
 seed is mixed with the effect's type name so two effects with the same user
-seed do not draw the same pattern.
+seed do not draw the same pattern. `in.uv` is the TEXTURE's coordinate:
+(0, 0) is the top-left in a Scene, the bottom-left in render_composition's
+default and read_layer_rgba (`P.flip_y` in the shader, `cg.flip_y` in the
+method); `janim_upright_uv(in.uv)` gives y UP in every route and
+`janim_texture_uv(p)` maps back for sampling.

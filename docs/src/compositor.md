@@ -141,7 +141,7 @@ Custom shaders registered with `effect_shader!` use repeat addressing.
 Blur(σ; in_pixels = false)                  # Gaussian, σ in scene units
 BoxBlur(radius)                             # one H+V pass; 3 chained ≈ Gaussian
 DirectionalBlur(sigma, angle)               # along one direction
-RadialBlur(strength)                        # outwards from the centre
+RadialBlur(strength; center_point = (0, 0)) # outwards from a point of the frame
 Bloom(; threshold = 0.6, intensity, sigma)  # what is bright, spilled
 Dof(focus; aperture = 0.4, max_sigma = 4.0) # depth of field, per layer
 ```
@@ -180,6 +180,15 @@ make the dials predictable:
 
 Two of them reward being animated from an updater: `CRT`'s `roll` is a
 television losing sync, and `Wave`'s `phase` is a travelling wave.
+
+Places and directions are the scene's in every route — a Scene's video,
+`render_frame`, [`render_composition`](@ref) and `read_layer_rgba`:
+`RadialBlur`'s `center_point` is a point of the frame, `DirectionalBlur` and
+`Wave` act along `angle` measured counterclockwise from +x, the VHS
+head-switch band tears the bottom of the picture and a positive `CRT` `roll`
+moves the picture down. Noise and pixel grids (`Glitch`'s bands, `Grain`,
+`Pixelate`'s cells, the VHS rows) are laid on the texture's own pixels, so
+only they differ between the routes.
 
 ## Determinism with high-frequency content
 
@@ -230,7 +239,17 @@ writes into `_scratch(cg, src)` and returns the slot it wrote, never writing
 together with the noise and the straight-alpha helpers): its parameters
 are read from `P.f0`, `P.f1`, `P.i0` (four floats, four more, four ints)
 and it samples through `sample_a(uv)` / `sample_b(uv)`
-(`textureSampleLevel`, nearest, repeat). If it needs randomness or a
+(`textureSampleLevel`, nearest, repeat). `in.uv` is the texture's
+coordinate, and its rows depend on the route: a Scene holds the picture top
+row first, so uv (0, 0) is the top-left corner; `render_composition` (its
+default `flip_y = false`) and `read_layer_rgba` hold it bottom row first.
+`P.flip_y` is 1 in the first case, and `cg.flip_y` says the same to the
+method. An effect with a place or a direction works in
+`janim_upright_uv(in.uv)` — (0, 0) at the bottom-left and y up in every
+route — and samples at `janim_texture_uv(p)` (with `P.flip_y == 0` both are
+the identity to the bit); a point of the frame computed in the method is
+`v = 0.5 + y / FRAME_HEIGHT` upright, `1 - v` on the texture when
+`cg.flip_y` is true. If it needs randomness or a
 per-frame pattern it must NOT call `rand`: declare a field
 `current_frame::Int` (that field alone is what makes the engine fill it in)
 and pass `Int32(ef.current_frame)` and `_noise_seed(ef, ef.seed)` in

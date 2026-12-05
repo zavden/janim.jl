@@ -43,18 +43,26 @@
 #     samples average in sRGB exactly like the direct route's. A mask's
 #     content goes through the twin too. `ms_warm` is an optional throwaway
 #     first composition, off by default.
-#   · Orientation: `flip_y` is HONOURED here, unlike in `draw_scene!`,
-#     because the effects have vertical asymmetries (the VHS's torn band, the
-#     CRT's roll, the zoom's centre) and the two routes differ in how the
-#     picture lies in memory — the video route (`flip_y = true`) keeps it
-#     upside down, the direct route (`render_composition` with
-#     `flip_y = false`) upright, and every effect reads memory rows. The
-#     compositor reproduces each route's MEMORY layout: WebGPU's row 0 is the
-#     top, so the content draws with `camera_uniforms(cam; flip_y = !flip_y)`,
-#     the window's rect is `_window_dst(…; flip_y)` and the quad's vertex
-#     negates NDC y (once, in quad_common.wgsl, with `uv = tc`) so every pass
-#     runs memory row to memory row; `_render_composition` flips the rows on
-#     the CPU under `flip_y = false`.
+#   · Orientation: `flip_y` is HONOURED here, unlike in `draw_scene!`. The
+#     two routes differ in how the picture lies in memory — the video route
+#     (`flip_y = true`, a Scene) keeps it top row first, the direct route
+#     (`render_composition` with `flip_y = false`, and `read_layer_rgba`)
+#     bottom row first. The compositor reproduces each route's MEMORY layout:
+#     WebGPU's row 0 is the top, so the content draws with
+#     `camera_uniforms(cam; flip_y = !flip_y)`, the window's rect is
+#     `_window_dst(…; flip_y)` and the quad's vertex negates NDC y (once, in
+#     quad_common.wgsl, with `uv = tc`) so every pass runs memory row to
+#     memory row; `_render_composition` flips the rows on the CPU under
+#     `flip_y = false`. The textures keep their order (drawing a Scene's
+#     layers bottom row first would move every composited frame through the
+#     MSAA pattern); the EFFECTS learn which route is running instead, so
+#     their places and directions are the scene's in both: `cg.flip_y` is
+#     written into every pass's parameters (`QuadParams.flip_y`), the handlers
+#     of RadialBlur, DirectionalBlur and Wave convert their centre, step and
+#     phase, and the VHS band and the CRT roll read `janim_upright_uv`. With
+#     `flip_y = false` every expression is the old one, to the bit. Noise and
+#     pixel grids (Glitch's bands, Grain, Pixelate's cells, the VHS rows) stay
+#     on the texture's pixels: they have no up.
 #   · Readbacks: `render_composition` copies the scene target out (top-down
 #     by construction); `read_layer_rgba` FINALs the layer straight into an
 #     `rgba8unorm` scratch and copies it out, for inspecting a layer.
@@ -130,6 +138,7 @@ mutable struct GPUCompositor
     params::ParamArena{QuadParams}
     referee::Union{Nothing,GPUTarget}
     ppu::Float64                     # pixels per scene unit (σ scene → σ px)
+    flip_y::Bool                     # the route being drawn: true in a Scene (textures top row first)
     live::Vector{Int}                # slots a chain must not write
     enc::WGPUCommandEncoder          # the open frame's encoder (C_NULL between frames)
     offset_ref::Base.RefValue{UInt32}
@@ -208,7 +217,7 @@ function setup_compositor(gpu::GPU, width::Int, height::Int; samples::Int = 0)
                        layout, pl, Dict{Symbol,WGPUShaderModule}(), Dict{Symbol,Int}(),
                        Dict{Tuple{Symbol,WGPUTextureFormat},WGPURenderPipeline}(),
                        Dict{Tuple{WGPUTextureView,WGPUTextureView,WGPUSampler},WGPUBindGroup}(),
-                       params, nothing, width / FRAME_WIDTH_DEF, Int[], WGPUCommandEncoder(C_NULL),
+                       params, nothing, width / FRAME_WIDTH_DEF, false, Int[], WGPUCommandEncoder(C_NULL),
                        Ref{UInt32}(0), false, 0, false)
     finalizer(_finalize_compositor!, cg)
     return cg
@@ -339,9 +348,12 @@ attribute) over the compositor's shared quad — it reads the layer through
 `sample_a(in.uv)`, its dials from `P.f0`/`P.f1` (four floats each) and
 `P.i0` (four ints), the pixel from `in.position.xy`, and it may call the
 noise (`janim_noise_px`, `janim_noise_steps`, `janim_frame_step`,
-`seed_plus`) and the straight-alpha helpers (`unpremult`, `luma`): the
+`seed_plus`), the straight-alpha helpers (`unpremult`, `luma`) and the
+orientation helpers (`janim_upright_uv`, `janim_texture_uv`): the
 engine splices those inserts in front of it, exactly as it does for the
-built-in effects. Then ONE method
+built-in effects. `in.uv` is the texture's coordinate — top-left first in a
+Scene, bottom-left first in `render_composition`/`read_layer_rgba` (`P.flip_y`,
+`cg.flip_y`) — so a place or a direction goes through `janim_upright_uv`. Then ONE method
 
     Janim._apply_effect!(cg::GPUCompositor, rv, ef::MyEffect, src::Int) =
         Janim._quad!(cg, rv, :<entry>, Janim._scratch(cg, src); a = src,
@@ -460,7 +472,9 @@ function _quad_view!(cg::GPUCompositor, rv::GPURenderVM, entry::Symbol, view::WG
                      va::WGPUTextureView, vb::WGPUTextureView = va, linear::Bool = false,
                      params::QuadParams = QuadParams())
     _has_room(cg.params) || _flush!(cg, rv)
-    k = _push!(cg.params, params)
+    # every pass learns the route: an effect with a place or a direction reads
+    # `P.flip_y` (`janim_upright_uv`), or its handler `cg.flip_y`
+    k = _push!(cg.params, _with_flip_y(params, cg.flip_y))
     pipe = _quad_pipeline!(cg, entry, format)
     # Built-ins filter a finite camera image. Registered shaders retain repeat addressing.
     repeat = haskey(_USER_WGSL, entry)
@@ -662,14 +676,23 @@ function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::DirectionalBlur,
     σ = _sigma_px(cg, ef.sigma, false)
     σ < 0.3 && return src
     radius, weights = _gauss_weights(σ)
-    step_uv = (Float32(cos(ef.angle) / cg.width), Float32(sin(ef.angle) / cg.height))
+    c, s = cos(ef.angle), sin(ef.angle)
+    if cg.flip_y
+        # A Scene's textures hold the picture top row first, so the scene's
+        # angle is −angle on them. The blur is symmetric in ±step: keep the
+        # sign of the larger component, and a horizontal or vertical smear
+        # sums its taps in the same order as before, to the bit.
+        c, s = abs(s) > abs(c) ? (-c, s) : (c, -s)
+    end
+    step_uv = (Float32(c / cg.width), Float32(s / cg.height))
     return _quad!(cg, rv, :blur, _scratch(cg, src); a = src,
                   params = QuadParams(f0 = step_uv, i0 = (radius,), w = weights))
 end
 
 function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::RadialBlur, src::Int)
     cx = Float32(0.5 + ef.center_point[1] / FRAME_WIDTH_DEF)
-    cy = Float32(0.5 + ef.center_point[2] / FRAME_HEIGHT_DEF)
+    y = ef.center_point[2] / FRAME_HEIGHT_DEF
+    cy = Float32(cg.flip_y ? 0.5 - y : 0.5 + y)   # uv.y grows down the picture in a Scene
     return _quad!(cg, rv, :zoom, _scratch(cg, src); a = src,
                   params = QuadParams(f0 = (cx, cy, Float32(ef.strength))))
 end
@@ -778,10 +801,21 @@ function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::Wave, src::Int)
     λpx = max(ef.wavelength * cg.ppu, 1.0)
     # the wave travels along `angle`; the displacement is perpendicular to it;
     # phase mod 2π: the sine is periodic, but Float32 is not
+    shift_x = -sin(ef.angle) * apx / cg.width
+    shift_y = cos(ef.angle) * apx / cg.height
+    k = 2π / λpx
+    phase = mod(ef.phase, 2π)
+    along_x = cos(ef.angle) * cg.width
+    along_y = sin(ef.angle) * cg.height
+    if cg.flip_y
+        # A Scene's textures hold the picture top row first: the y components
+        # change sign, and the phase keeps its origin at the picture's
+        # bottom-left corner (uv.y = 1 here)
+        shift_y, along_y, phase = -shift_y, -along_y, mod(phase + k * along_y, 2π)
+    end
     return _quad!(cg, rv, :wave, _scratch(cg, src); a = src, params = QuadParams(
-        f0 = (Float32(-sin(ef.angle) * apx / cg.width), Float32(cos(ef.angle) * apx / cg.height),
-              Float32(2π / λpx), Float32(mod(ef.phase, 2π))),
-        f1 = (Float32(cos(ef.angle) * cg.width), Float32(sin(ef.angle) * cg.height))))
+        f0 = (Float32(shift_x), Float32(shift_y), Float32(k), Float32(phase)),
+        f1 = (Float32(along_x), Float32(along_y))))
 end
 
 function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::EdgeDetect, src::Int)
@@ -1001,6 +1035,7 @@ function draw_composition!(rv::GPURenderVM, cg::GPUCompositor, comp::Composition
         error("the camera is $(cam.width)×$(cam.height) and the compositor $(cg.width)×$(cg.height)")
     _validate_composition(comp)               # refused BEFORE a frame opens
     cg.ppu = cam.width / cam.frame_width
+    cg.flip_y = flip_y                        # the route, for the effects (`_quad_view!`)
     cam_u = camera_uniforms(cam; flip_y = !flip_y)
     _focus!(comp, cam)                        # each Dof's σ from this frame's camera
     _tick!(comp, frame)                       # the frame index, for the effects that asked
@@ -1055,6 +1090,7 @@ function read_layer_rgba(cg::GPUCompositor, rv::GPURenderVM, cam_u, layer::Layer
     _tick!(layer, frame)
     acam = cam === nothing ? Camera(; width = cg.width, height = cg.height) : cam
     cg.ppu = acam.width / acam.frame_width
+    cg.flip_y = false                         # the direct route's rows: bottom first
     cg.referee === nothing && (cg.referee = create_target(cg.gpu, cg.width, cg.height))
     empty!(cg.live)
     _begin_frame!(cg, rv)

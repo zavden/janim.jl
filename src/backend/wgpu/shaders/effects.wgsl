@@ -80,7 +80,8 @@ fn fs_crt(in: QuadOut) -> @location(0) vec4<f32> {
     let out_height = P.f1.w;
 
     var p = in.uv;
-    p.y = fract(p.y + roll);                        // the picture rolls
+    // the picture rolls DOWN for a positive roll in every route: a Scene's uv.y grows down
+    p.y = fract(p.y + select(roll, -roll, P.flip_y == 1));
 
     // barrel: push points away from the centre by k·r²
     let c = p - vec2<f32>(0.5);
@@ -108,9 +109,9 @@ fn fs_crt(in: QuadOut) -> @location(0) vec4<f32> {
     // vignette: 0 at the centre, 1 at the corner (dot(c,c) peaks at ½)
     let vig = 1.0 - vignette * intensity * clamp(dot(c, c) * 2.0, 0.0, 1.0);
 
-    // the dark sync bar at the seam of the roll
+    // the dark sync bar at the seam of the roll, measured up the picture
     var seam = 1.0;
-    if (fract(in.uv.y + roll) < 0.02 && roll != 0.0) {
+    if (fract(janim_upright_uv(in.uv).y + roll) < 0.02 && roll != 0.0) {
         seam = 0.25;
     }
 
@@ -135,8 +136,10 @@ fn fs_vhs(in: QuadOut) -> @location(0) vec4<f32> {
     var j = (janim_noise(0, row, t, seed) * 2.0 - 1.0) * jitter_x * intensity;
 
     // (2) head switching: the bottom band tears, worse towards the edge
-    if (in.uv.y < head_switch) {
-        let k = 1.0 - in.uv.y / max(head_switch, 1e-5);
+    // (`up` is measured up the picture in every route; the noise keeps the texture's rows)
+    let up = janim_upright_uv(in.uv).y;
+    if (up < head_switch) {
+        let k = 1.0 - up / max(head_switch, 1e-5);
         j = j + (janim_noise(1, row, t, seed) * 2.0 - 1.0) * 0.12 * k * intensity;
     }
     let x = fract(in.uv.x + j);

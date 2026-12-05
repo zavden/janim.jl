@@ -256,6 +256,97 @@ end
 
 _rr_uploads() = Janim._GPU_UPLOAD_CALLS[]
 
+# ── 7 · effects follow the scene's axes in every route (Janim.py 1d43885) ──
+#
+# A Scene draws its layers with flip_y = true: every texture holds the picture
+# top row first. The effects were written for the other order, the one of
+# render_composition's default and read_layer_rgba, so in a Scene they were
+# mirrored: RadialBlur(center_point = (3, 2)) stayed sharp at (3, -2),
+# DirectionalBlur and Wave acted at -angle, the VHS head-switch band tore the
+# TOP of the picture and a positive CRT roll moved it up. Each check reads
+# pixels in BOTH routes (both come back top-down) at 640×360.
+
+const _RR_W, _RR_H = 640, 360
+const _RR_FW, _RR_FH = 8.0 * 16 / 9, 8.0
+const _RR_PPU = _RR_W / _RR_FW
+const _RR_ROUTES = (("scene", true), ("direct", false))
+
+"A scene point → (row, column) of a top-down image, 1-based."
+_rr_row_col(x, y) = (round(Int, _RR_H / 2 - y * _RR_PPU - 0.5) + 1, round(Int, _RR_W / 2 + x * _RR_PPU - 0.5) + 1)
+
+"The grey levels (H×W, top row first) of one composition through the two routes."
+function _rr_routes(layers...)
+    cam = Camera(width = _RR_W, height = _RR_H)
+    rv = Janim.setup_render_vm(_RR_W, _RR_H)
+    cg = Janim.setup_compositor(_RR_W, _RR_H)
+    try
+        return Dict(name => permutedims(dropdims(sum(Float64.(render_composition(
+                        Composition(layers...; background = (0, 0, 0, 1)), cam; rv, cg, flip_y)); dims = 1); dims = 1)) ./ 3
+                    for (name, flip_y) in _RR_ROUTES)
+    finally
+        Janim.close_compositor!(cg)
+        Janim.close_render_vm!(rv)
+    end
+end
+
+function _rr_white(m)
+    set_fill!(m; color = "#FFFFFF", opacity = 1)
+    set_stroke!(m; width = 0)
+    return m
+end
+
+function _rr_lattice()
+    g = VGroup()
+    for x in -6.5:0.5:6.5, y in -3.5:0.5:3.5
+        d = _rr_white(Circle(radius = 0.05))
+        move_to!(d, Point3f(x, y, 0))
+        add!(g, d)
+    end
+    return g
+end
+
+function _rr_peak(image, x, y; r = 8)
+    row, col = _rr_row_col(x, y)
+    return maximum(image[row-r:row+r-1, col-r:col+r-1])
+end
+
+"The direction of the smear: the principal axis of the lit pixels, in degrees mod 180."
+function _rr_principal_angle(image)
+    idx = findall(>(2), image)
+    w = [image[i] for i in idx]
+    xs = [(i[2] - 0.5 - _RR_W / 2) / _RR_PPU for i in idx]
+    ys = [(_RR_H / 2 - i[1] + 0.5) / _RR_PPU for i in idx]
+    W = sum(w)
+    mx, my = sum(w .* xs) / W, sum(w .* ys) / W
+    cxx = sum(w .* (xs .- mx) .^ 2) / W
+    cyy = sum(w .* (ys .- my) .^ 2) / W
+    cxy = sum(w .* (xs .- mx) .* (ys .- my)) / W
+    θ = 0.5 * atan(2cxy, cxx - cyy)           # the major axis of the 2×2 covariance
+    return mod(rad2deg(θ), 180)
+end
+
+"The bar's centre at each y (a vertical bar: its x) or at each x (a horizontal bar: its y)."
+function _rr_centres(image, positions; vertical)
+    out = Float64[]
+    for p in positions
+        if vertical
+            row, _ = _rr_row_col(0, p)
+            hits = findall(>(128), image[row, :])
+            push!(out, (sum(hits) / length(hits) - 1 + 0.5 - _RR_W / 2) / _RR_PPU)
+        else
+            _, col = _rr_row_col(p, 0)
+            hits = findall(>(128), image[:, col])
+            push!(out, (_RR_H / 2 - (sum(hits) / length(hits) - 1) - 0.5) / _RR_PPU)
+        end
+    end
+    return out
+end
+
+"A custom effect that keeps the UPPER half of the picture, written with the upright uv."
+struct _RRUpperHalf end
+Janim._apply_effect!(cg::Janim.GPUCompositor, rv::Janim.GPURenderVM, ::_RRUpperHalf, src::Int) =
+    Janim._quad!(cg, rv, :test_upper_half, Janim._scratch(cg, src); a = src)
+
 @testset "Render round" begin
 
 @testset "dash tips: a collapsed head leaves the normal finite (98b7101)" begin
@@ -684,6 +775,106 @@ end
             @test second == fresh
         finally
             Janim.close_render_vm!(rv2)
+        end
+    end
+end
+
+@testset "effect orientation: the scene's axes in every route (1d43885)" begin
+    @testset "RadialBlur is sharp at its centre point" begin
+        for (name, image) in _rr_routes(Layer(_rr_lattice(); effects = [RadialBlur(0.5; center_point = (3.0, 2.0))]))
+            @test _rr_peak(image, 3, 2) >= 250          # the dot at the centre stays whole
+            @test _rr_peak(image, 3, -2) <= 200         # its mirror image is smeared
+        end
+    end
+
+    @testset "RadialBlur's centre in a Scene's render_frame" begin
+        image = render_frame(0.0; resolution = (_RR_W, _RR_H)) do scene
+            use_composition!(scene, Composition(
+                Layer(_rr_lattice(); effects = [RadialBlur(0.5; center_point = (3.0, 2.0))]);
+                background = (0, 0, 0, 1)))
+            wait!(scene, 0.1)
+        end
+        grey = permutedims(dropdims(sum(Float64.(image); dims = 1); dims = 1)) ./ 3
+        @test _rr_peak(grey, 3, 2) >= 250 && _rr_peak(grey, 3, -2) <= 200
+    end
+
+    @testset "DirectionalBlur smears along its angle" begin
+        for degrees in (30.0, 45.0, 120.0)
+            for (name, image) in _rr_routes(Layer(_rr_white(Circle(radius = 0.05));
+                                                  effects = [DirectionalBlur(0.3, deg2rad(degrees))]))
+                @test abs(_rr_principal_angle(image) - degrees) < 2.0
+            end
+        end
+    end
+
+    @testset "Wave is the same picture in both routes" begin
+        for (angle, phase) in ((π / 2, 0.0), (π / 3, 1.0), (0.0, 0.5))
+            vertical = angle != 0.0
+            bar = _rr_white(vertical ? Rectangle(width = 0.2, height = 7.0) : Rectangle(width = 13.0, height = 0.2))
+            r = _rr_routes(Layer(bar; effects = [Wave(; amplitude = 0.4, wavelength = 4.0, angle, phase)]))
+            positions = vertical ? range(-3.0, 3.0; length = 13) : range(-6.0, 6.0; length = 25)
+            scene = _rr_centres(r["scene"], positions; vertical)
+            direct = _rr_centres(r["direct"], positions; vertical)
+            @test maximum(abs.(scene .- direct)) <= 1.5 / _RR_PPU
+        end
+    end
+
+    @testset "Wave travels along its angle" begin
+        # angle π/2 travels UP from the picture's bottom edge: at y = −3 (a quarter
+        # wavelength above it) the phase is π/2, the bar displaced by the full amplitude
+        bar = _rr_white(Rectangle(width = 0.2, height = 7.0))
+        for (name, image) in _rr_routes(Layer(bar; effects = [Wave(; amplitude = 0.4, wavelength = 4.0, angle = π / 2)]))
+            @test maximum(abs.(_rr_centres(image, [-3.0, -1.0]; vertical = true) .- [0.4, -0.4])) < 0.05
+        end
+    end
+
+    @testset "the VHS head switch tears the bottom of the picture" begin
+        stripes = VGroup([begin
+                              r = _rr_white(Rectangle(width = 0.25, height = _RR_FH))
+                              move_to!(r, Point3f(x, 0, 0))
+                          end for x in -6.75:0.5:6.75]...)
+        clean = _rr_routes(Layer(stripes))
+        vhs = VHS(; intensity = 1.0, seed = 1, rate = 1, chroma_bleed = 0.0, jitter = 0.0, noise = 0.0,
+                  head_switch = 0.2)
+        torn = _rr_routes(Layer(stripes; effects = [vhs]))
+        for (name, _) in _RR_ROUTES
+            rows = findall(vec(maximum(abs.(torn[name] .- clean[name]); dims = 2)) .> 8)
+            @test length(rows) > 0.1 * _RR_H
+            @test minimum(rows) - 1 >= 0.8 * _RR_H - 1        # top-down: the bottom fifth
+        end
+    end
+
+    @testset "a positive CRT roll moves the picture down" begin
+        roll = CRT(; intensity = 1.0, scanlines = 0.0, scan_depth = 0.0, mask = 0.0, curvature = 0.0,
+                   vignette = 0.0, roll = 0.1)
+        bar = _rr_white(Rectangle(width = _RR_FW, height = 0.5))
+        move_to!(bar, Point3f(0, 1.0, 0))
+        for (name, image) in _rr_routes(Layer(bar; effects = [roll]))
+            rows = findall(>(128), image[:, _RR_W ÷ 2 + 1]) .- 1
+            middle = (_RR_H / 2 - (minimum(rows) + maximum(rows) + 1) / 2) / _RR_PPU
+            @test abs(middle - (1.0 - 0.1 * _RR_FH)) < 0.05      # a tenth of the frame down
+        end
+        # the dark sync bar: the picture's bottom rows, drawn just above the seam at y = 4 − 0.8
+        full = _rr_white(Rectangle(width = _RR_FW + 1, height = _RR_FH + 1))
+        for (name, image) in _rr_routes(Layer(full; effects = [roll]))
+            rows = findall(<(200), image[:, _RR_W ÷ 2 + 1]) .- 1
+            ys = (_RR_H / 2 .- rows .- 0.5) ./ _RR_PPU
+            @test !isempty(rows) && minimum(ys) > 3.2 - 0.05 && maximum(ys) < 3.2 + 0.02 * _RR_FH + 0.05
+        end
+    end
+
+    @testset "an effect of one's own written with the upright uv" begin
+        effect_shader!(:test_upper_half, """
+            @fragment
+            fn fs_test_upper_half(in: QuadOut) -> @location(0) vec4<f32> {
+                let up = janim_upright_uv(in.uv);
+                let c = sample_a(janim_texture_uv(up));      // the round trip lands on the same texel
+                return select(vec4<f32>(0.0), c, up.y > 0.5);
+            }
+            """)
+        full = _rr_white(Rectangle(width = _RR_FW + 1, height = _RR_FH + 1))
+        for (name, image) in _rr_routes(Layer(full; effects = [_RRUpperHalf()]))
+            @test minimum(image[1:_RR_H÷2-1, :]) == 255 && maximum(image[_RR_H÷2+2:end, :]) == 0
         end
     end
 end
