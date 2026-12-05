@@ -80,6 +80,7 @@ function TransformFromCopy(mob::Mobject, target::Mobject; kw...)
     # copy is scaffolding, and what you want left behind is the target.
     t = Transform(copy(mob), target; kw...)
     t.replace_in_scene = true
+    t.base.drawn_with = mob                  # the copy is drawn in mob's layer
     return t
 end
 
@@ -184,6 +185,7 @@ function _fade_transform(mob::Mobject, target::Mobject, ghost!::Function;
     end
     t = Transform(AnimBase(; mobject = group, kw...), nothing, nothing,
                   make_target, make_start, NTuple{3,Mobject}[], Bool[])
+    t.base.drawn_with = mob                  # the copies are drawn in mob's layer
     return FadeTransform(t.base, t, mob, target)
 end
 

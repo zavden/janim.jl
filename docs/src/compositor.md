@@ -21,6 +21,21 @@ mount one and see nothing, that is why. Put anything that must be simulated —
 a physics updater, a tracker — in a scene-level mobject: `scene.mobjects` is
 updated BEFORE the layers' contents are drawn.
 
+What the scene adds is drawn only when a layer holds it. What an animation
+builds for itself — the outline of `Circumscribe` or `FlashAround`, the lines
+of `Flash`, the disc of `FocusOn`, the rings of `BroadcastRipple`, the copies
+of `TransformFromCopy`, `FadeTransform` or `TransformMatchingTex` — joins the
+first layer that draws the mobject it decorates, after that layer's content,
+while the animation runs (a remover takes it out again; `TransformFromCopy`
+leaves its target in its place, unless another layer draws that target
+already). A point target, a `Flash(ORIGIN)`, goes to the top plain layer (no
+effect, mask, matte, window or camera of its own, `:normal` blend, full
+opacity), and when there is none `play!` warns, naming its line. Nothing is
+placed when a layer already holds it, so a scene that files its own additions
+in layers keeps its choice, and a later turn of a `Succession` shows its own
+at its turn. An animation of your own names the mobject it decorates in
+`anim.base.drawn_with` (or a point).
+
 ## Layers
 
 ```julia

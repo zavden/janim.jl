@@ -374,7 +374,9 @@ function ShowPassingFlashWithThinningStrokeWidth(m::VMobject; n_segments::Intege
     end
     isempty(flashes) && throw(ArgumentError(
         "every segment has a time width of 0; give n_segments > 1 or a positive time_width"))
-    return AnimationGroup(flashes...)
+    g = AnimationGroup(flashes...)
+    g.base.drawn_with = m                    # the copies are drawn in m's layer
+    return g
 end
 
 """
@@ -397,9 +399,11 @@ function FlashyFadeIn(m::VMobject; stroke_width::Real = 2.0, fade_lag::Real = 0.
     set_fill!(outline; opacity = 0)
     set_stroke!(outline; width = stroke_width, opacity = 1)
     rate_func = get(kw, :rate_func, smooth)
+    flash = VShowPassingFlash(outline; time_width)
+    flash.base.drawn_with = m                # the flash only: m itself is the scene's
     return AnimationGroup(
         FadeIn(m; rate_func = squish_rate_func(rate_func, fade_lag, 1)),
-        VShowPassingFlash(outline; time_width);
+        flash;
         kw...,
     )
 end
@@ -438,7 +442,7 @@ function AnimationOnSurroundingRectangle(m::Mobject, animation; stroke_width::Re
     inner isa Animation || throw(ArgumentError(
         "AnimationOnSurroundingRectangle: `animation(rectangle; kw...)` must " *
         "return an animation, and this one returned a $(typeof(inner))"))
-    base = AnimBase(; mobject = rectangle, run_time = get_run_time(inner))
+    base = AnimBase(; mobject = rectangle, run_time = get_run_time(inner), drawn_with = m)
     return AnimationOnSurroundingRectangle(base, Animation[inner], rectangle, m)
 end
 

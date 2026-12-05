@@ -23,6 +23,12 @@ Base.@kwdef mutable struct AnimBase
     # for an animation written with `interpolate_submobject` alone (GL's
     # `families`).
     families::Vector{NTuple{2,Mobject}} = NTuple{2,Mobject}[]
+    # What an animation that BUILDS mobjects for itself (an outline, lines,
+    # copies) decorates: the mobject they are drawn with, or a point. With a
+    # composition mounted, `play!` puts what it builds in the layer that draws
+    # that mobject (the top plain layer for a point). `nothing` for an
+    # animation that builds nothing of its own.
+    drawn_with::Any = nothing
 end
 
 """
@@ -47,6 +53,7 @@ every constructor:
 | `lag_ratio` | delay between one child and the next, as a fraction |
 | `remover` | take the mobject off stage when it finishes |
 | `final_alpha` | where [`finish!`](@ref) lands: `1.0` on the target, `0.0` back at the start — a [`FadeOut`](@ref) hands the mobject back intact and the remover hides it (ManimGL's `final_alpha_value`) |
+| `drawn_with` | for an animation that builds mobjects of its own (an outline, lines, copies): the mobject they decorate, or a point; under a composition `play!` draws them in that mobject's layer (see [`use_composition!`](@ref)) |
 
 A fourth call closes the cycle on stage: `play!` follows `finish!` with
 [`clean_up!`](@ref)`(a, stage)`, where removers leave and the Transform
@@ -685,8 +692,12 @@ function _turn_to!(s::Succession, i::Int)
         turn = s.animations[s.active]
         s.stage === nothing || _stage_animated!(s.stage, turn)
         begin!(turn)
-        # again after begin!, as play! does: what it padded a part view with is drawn
-        s.stage === nothing || _stage_animated!(s.stage, turn)
+        if s.stage !== nothing
+            # again after begin!, as play! does: what it padded a part view with is drawn
+            _stage_animated!(s.stage, turn)
+            # and what the turn builds for itself joins a layer now, not before
+            _show_companions!(s.stage, turn)
+        end
     end
     return s
 end
@@ -739,6 +750,47 @@ calls it for the animation it plays, and a `Succession` for each later turn.
 """
 _stage_animated!(stage, anim::Animation) =
     _add_animated!(stage, (mobject_of(leaf) for leaf in _leaf_animations(anim)))
+
+"""
+    _show_companions!(stage, anim) → stage
+
+Put what `anim` builds for itself (`drawn_with`) where the stage draws it.
+A stage without layers draws its roots, which `_stage_animated!` already
+filled, so this does nothing; a `Scene` with a composition files them in a
+layer (scene.jl). `play!` calls it after `begin!`, a `Succession` after each
+later turn's.
+"""
+_show_companions!(stage, anim::Animation) = stage
+
+"""
+    _companions(anim) → Vector{Tuple{Mobject,Any}}
+
+(mobject, anchor) for each mobject an animation in `anim`'s tree builds for
+itself: the leaves' mobjects of an animation whose `drawn_with` is set, with
+that anchor. Of a `Succession` only the first turn is looked at, as
+`_leaf_animations` does: each later turn shows its own when it begins.
+"""
+function _companions(anim::Animation)
+    found = Tuple{Mobject,Any}[]
+    known = IdDict{Mobject,Nothing}()
+    pending = Animation[anim]
+    while !isempty(pending)
+        a = pop!(pending)
+        anchor = a.base.drawn_with
+        if anchor !== nothing
+            for leaf in _leaf_animations(a)
+                m = mobject_of(leaf)
+                haskey(known, m) && continue
+                known[m] = nothing
+                push!(found, (m, anchor))
+            end
+        elseif a isa AnimationGroup || a isa Succession
+            children = a isa Succession ? a.animations[1:min(1, end)] : a.animations
+            append!(pending, Iterators.reverse(children))
+        end
+    end
+    return found
+end
 
 """
     _bind_stage!(anim, stage) → anim

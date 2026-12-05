@@ -490,6 +490,15 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   at the end, so the video stays byte-deterministic. `time_offset` counts from
   NOW (GL); `time = t` is the absolute instant. The extension is resolved, and
   the mux keeps every simulated frame.
+- Under a composition only the layers are drawn: what an animation BUILDS
+  for itself joins, for the animation, the first layer that draws what it
+  decorates — the outline of Circumscribe, FlashAround, FlashUnder and the
+  …Around family, the lines of Flash, the disc of FocusOn, the rings of
+  BroadcastRipple and CircleIndicate, the copies of TransformFromCopy (its
+  target stays there), FadeTransform and TransformMatchingTex/Shapes; a Flash
+  or FocusOn at a POINT goes to the top plain layer, and with none play! warns.
+  An animation of your own names it in `anim.base.drawn_with`. What you add
+  yourself (add!, FadeIn(new)) is drawn only when a layer holds it.
 - Compositor: Layer, Composition, use_composition!, Mask, crop, BoxBlur,
   Bloom, Dof, and the editor effects: Glitch(; intensity, seed, rate,
   rgb_shift, slices, block), CRT(; scanlines, scan_depth, mask, curvature,

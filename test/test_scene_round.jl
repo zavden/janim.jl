@@ -13,6 +13,11 @@
 # - TransformMatchingTex/Shapes decide which part goes where when they are
 #   built and copy the parts when they begin (and only once until their
 #   clean-up).
+# - With a composition mounted, what an animation builds for itself (an
+#   outline, lines, a disc, rings, copies: whatever names a `drawn_with`) is
+#   drawn in the first layer that draws what it decorates, the top plain layer
+#   for a point, with a warning when there is none; a later turn of a
+#   Succession shows its own at its turn.
 #
 # The scenes here draw nothing: `capture_t` far ahead keeps every frame off
 # the GPU, so `play!` runs its real loop (adding, beginning, interpolating,
@@ -58,6 +63,8 @@ function _stage_members(scene)
     return members
 end
 _stroke_alpha(m) = maximum(c[4] for c in m.stroke_rgba)
+
+_with_points(m) = m isa VMobject && has_points(m)
 
 function _white_square(x)
     s = Square(; side_length = 0.5)
@@ -327,6 +334,186 @@ end
         @test morph.base.mobject.submobjects == copies
         @test all(part -> maximum(c[4] for c in part.fill_rgba) == 0, source.submobjects)   # still hidden
     end
+end
+
+@testset "What an animation builds for itself, under a composition" begin
+    indications = (
+        ("Circumscribe", t -> Circumscribe(t)),
+        ("FlashAround", t -> FlashAround(t)),
+        ("FlashUnder", t -> FlashUnder(t)),
+        ("Flash", t -> Flash(t)),
+        ("FocusOn", t -> FocusOn(t)),
+        ("ShowPassingFlashAround", t -> ShowPassingFlashAround(t)),
+        ("ShowCreationThenFadeAround", t -> ShowCreationThenFadeAround(t)),
+        ("ShowCreationThenDestructionAround", t -> ShowCreationThenDestructionAround(t)),
+        ("CircleIndicate", t -> CircleIndicate(t)),
+        ("BroadcastRipple", t -> BroadcastRipple(t; n = 2, run_time = 0.6)),
+        ("ShowPassingFlashWithThinningStrokeWidth", t -> ShowPassingFlashWithThinningStrokeWidth(t; n_segments = 3)),
+    )
+
+    @testset "indications draw in the layer of their target" begin
+        @testset "$name" for (name, make) in indications
+            _with_scene() do scene
+                target = set_fill!(Square(); opacity = 0.5)
+                below = shift!(Square(), 3LEFT)
+                home, other = Layer(target), Layer(below)
+                use_composition!(scene, Composition(home, other))
+                seen = Vector{Mobject}[]
+                scene.frame_hook = s -> push!(seen, [m for m in home.content if m !== target])
+                play!(scene, make(target); run_time = 0.6)
+                extras = reduce(vcat, seen)
+                @test !isempty(extras) && all(m -> any(_with_points, get_family(m)), extras)
+                @test other.content == Mobject[below]       # the other layer is untouched
+                @test home.content == Mobject[target]       # and nothing is left behind
+            end
+        end
+        # FlashyFadeIn files its flash, not the mobject that fades in
+        _with_scene() do scene
+            target = Square()
+            layer = Layer(target)
+            use_composition!(scene, Composition(layer))
+            seen = Int[]
+            scene.frame_hook = s -> push!(seen, length(layer.content))
+            play!(scene, FlashyFadeIn(target); run_time = 0.4)
+            @test maximum(seen) == 2 && layer.content == Mobject[target]
+        end
+        # control: what the scene adds is still drawn only when a layer holds it
+        _with_scene() do scene
+            layer = Layer(Square())
+            use_composition!(scene, Composition(layer))
+            new = Circle()
+            play!(scene, FadeIn(new); run_time = 0.2)
+            @test !haskey(Janim._family_set(layer.content), new)
+            @test any(m -> m === new, scene.mobjects)
+        end
+        # control: an outline a layer holds already (a scene that files its
+        # own additions) is not placed again
+        _with_scene() do scene
+            target = Square()
+            first_layer, second_layer = Layer(target), Layer(Circle())
+            use_composition!(scene, Composition(first_layer, second_layer))
+            gesture = Circumscribe(target)
+            push!(second_layer.content, Janim.mobject_of(gesture))
+            seen = NTuple{2,Int}[]
+            scene.frame_hook = s -> push!(seen, (length(first_layer.content), length(second_layer.content)))
+            play!(scene, gesture; run_time = 0.4)
+            @test Set(seen) == Set([(1, 2)])
+        end
+        # control: without a composition nothing changes
+        _with_scene() do scene
+            target = Square()
+            add!(scene, target)
+            seen = Int[]
+            scene.frame_hook = s -> push!(seen, length(s.mobjects))
+            play!(scene, Circumscribe(target); run_time = 0.4)
+            @test Set(seen) == Set([2]) && scene.mobjects == Mobject[target]
+        end
+    end
+
+    @testset "a point, a matte's coverage, no layer at all" begin
+        # a Flash at a point goes to the top PLAIN layer: not a masked one, not a blurred one
+        _with_scene() do scene
+            plain = Layer(Square())
+            masked = Layer(Circle(); mask = Mask(Square()))
+            blurred = Layer(Circle(); effects = [Blur(0.1)])
+            use_composition!(scene, Composition(plain, masked, blurred))
+            seen = NTuple{3,Int}[]
+            scene.frame_hook = s -> push!(seen, (length(plain.content), length(masked.content),
+                                                 length(blurred.content)))
+            play!(scene, Flash(ORIGIN); run_time = 0.4)
+            @test seen[1] == (1 + 12, 1, 1)
+            @test (length(plain.content), length(masked.content), length(blurred.content)) == (1, 1, 1)
+        end
+        # the layer a matte consumes as coverage is no home: the target's
+        # outline goes to the top plain layer
+        _with_scene() do scene
+            target = Square()
+            picture, coverage, top = Layer(Circle(); matte = :alpha), Layer(target), Layer(shift!(Circle(), RIGHT))
+            use_composition!(scene, Composition(picture, coverage, top))
+            seen = Int[]
+            scene.frame_hook = s -> push!(seen, length(top.content))
+            play!(scene, Circumscribe(target); run_time = 0.4)
+            @test coverage.content == Mobject[target] && maximum(seen) == 2
+        end
+        # with no layer to go to, a warning that names the play!'s line, also
+        # when a Succession's later turn (deeper in the play loop) raises it
+        for make in (() -> Flash(ORIGIN), () -> Succession(FadeIn(Square()), Flash(ORIGIN)))
+            _with_scene() do scene
+                use_composition!(scene, Composition(Layer(Square(); mask = Mask(Circle()))))
+                line = 0
+                logs, _ = Test.collect_test_logs() do
+                    line = (@__LINE__); play!(scene, make(); run_time = 0.4)
+                end
+                mine = [l for l in logs if occursin("no layer to draw it in", string(l.message))]
+                @test !isempty(mine)
+                @test all(l -> l.file == (@__FILE__) && l.line == line, mine)
+            end
+        end
+    end
+
+    @testset "copies of transforms draw where their source is" begin
+        # TransformFromCopy's copy moves in the source's layer and leaves its target there
+        _with_scene() do scene
+            source = set_fill!(Square(); opacity = 1)
+            layer = Layer(source)
+            use_composition!(scene, Composition(layer, Layer(shift!(Circle(), 3RIGHT))))
+            target = shift!(Circle(), 2DOWN)
+            seen = Int[]
+            scene.frame_hook = s -> push!(seen, length(layer.content))
+            play!(scene, TransformFromCopy(source, target); run_time = 0.4)
+            @test maximum(seen) == 2
+            @test layer.content == Mobject[source, target]
+        end
+        _with_scene() do scene
+            source = TextMobject("ab")
+            layer = Layer(source)
+            use_composition!(scene, Composition(layer))
+            seen = Int[]
+            scene.frame_hook = s -> push!(seen, length(layer.content))
+            play!(scene, TransformMatchingShapes(source, shift!(TextMobject("ba"), DOWN)); run_time = 0.4)
+            @test maximum(seen) == 2 && length(layer.content) == 1 && layer.content[1] !== source
+        end
+        _with_scene() do scene
+            source = Square()
+            layer = Layer(source)
+            use_composition!(scene, Composition(layer))
+            seen = Int[]
+            scene.frame_hook = s -> push!(seen, length(layer.content))
+            play!(scene, FadeTransform(source, Circle()); run_time = 0.4)
+            @test maximum(seen) == 2 && length(layer.content) == 1
+        end
+        # a target another layer draws already is not drawn twice, nor moved
+        _with_scene() do scene
+            source, target = Square(), shift!(Circle(), 3RIGHT)
+            first_layer, second_layer = Layer(source), Layer(target)
+            use_composition!(scene, Composition(first_layer, second_layer))
+            seen = Int[]
+            scene.frame_hook = s -> push!(seen, length(first_layer.content))
+            play!(scene, TransformFromCopy(source, target); run_time = 0.4)
+            @test maximum(seen) == 2                    # the copy is drawn while it moves
+            @test first_layer.content == Mobject[source] && second_layer.content == Mobject[target]
+        end
+    end
+
+    @testset "a later turn of a Succession shows its own at its turn" begin
+        # placed when the play began, FlashAround's outline and
+        # TransformFromCopy's copy would be drawn through the first turn
+        for make in (src -> FlashAround(src), src -> TransformFromCopy(src, shift!(Circle(), 2DOWN)))
+            _with_scene() do scene
+                source = set_fill!(Square(); opacity = 1)
+                use_composition!(scene, Composition(Layer(source), Layer(shift!(Circle(), 3RIGHT))))
+                second = make(source)
+                own = Janim._family_set((Janim.mobject_of(second),))
+                seen = Bool[]
+                scene.frame_hook = s -> push!(seen, any(m -> haskey(own, m),
+                                                        Janim._content_mobjects(s.composition)))
+                play!(scene, Succession(FadeIn(shift!(Square(), 2UP)), second); run_time = 2.0)
+                @test !any(seen[1:10])
+                @test all(seen[11:19])
+            end
+        end
+    end
+
 end
 
 end

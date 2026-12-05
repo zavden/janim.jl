@@ -198,6 +198,7 @@ gets the same.
 function _matching_transform(remake::Function, src::VMobject, dst::VMobject; kw...)
     group = AnimationGroup(remake()...; kw...)
     regroup = () -> AnimationGroup(remake()...; kw...)
+    group.base.drawn_with = src              # the copies are drawn in src's layer
     return TransformMatchingTex(group.base, group, src, dst, _HiddenStyle[], regroup)
 end
 

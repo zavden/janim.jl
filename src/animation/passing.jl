@@ -108,7 +108,9 @@ function FlashAround(m::Mobject; buff::Real = 0.05, color = YELLOW,
     box = SurroundingRectangle(m; buff)
     set_stroke!(box; color, width = stroke_width)
     set_fill!(box; opacity = 0.0)
-    return VShowPassingFlash(box; time_width, kw...)
+    flash = VShowPassingFlash(box; time_width, kw...)
+    flash.base.drawn_with = m                # the box is drawn in m's layer
+    return flash
 end
 
 """
@@ -120,7 +122,9 @@ itself and leaves. Manim CE's `FlashUnder`.
 function FlashUnder(m::Mobject; buff::Real = 0.1, color = YELLOW,
                     stroke_width::Real = 4.0, time_width::Real = 0.4, kw...)
     line = Underline(m; buff, color, stroke_width)
-    return VShowPassingFlash(line; time_width, kw...)
+    flash = VShowPassingFlash(line; time_width, kw...)
+    flash.base.drawn_with = m                # the line is drawn in m's layer
+    return flash
 end
 
 """

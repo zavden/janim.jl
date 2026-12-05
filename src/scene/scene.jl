@@ -85,6 +85,10 @@ mutable struct Scene
     # control. Kept on the Scene because `use_composition!` builds the
     # compositor lazily and must know it.
     samples::Int
+    # What the playing animation built for itself and `play!` put in a layer
+    # (`_show_companions!`): a copy among them gives way to its target only
+    # where no layer draws that target already. Emptied when the play ends.
+    companions::IdDict{Mobject,Nothing}
 end
 
 "The live mobjects of a composition (content, precomps, masks — and the
@@ -213,7 +217,7 @@ function Scene(; output::Union{Nothing,String} = nothing, preview::Bool = false,
                  nothing, false,
                  Tuple{String,Float64,Float64}[],
                  max(motion_blur, 1), Float64(shutter), nothing, prog,
-                 transparent, samples)
+                 transparent, samples, IdDict{Mobject,Nothing}())
 end
 
 """
@@ -291,6 +295,11 @@ _stage_list(scene::Scene) = scene.mobjects
 Mount a composition FROM construct(scene) — this way a scene with a
 compositor lives in an ordinary file and works with render_parallel and the
 live window (both of which build the Scene for you).
+
+From then on only the layers are drawn: what the scene adds is drawn when a
+layer holds it, and what an animation builds for itself (an outline, lines,
+copies: its `drawn_with`) joins the layer that draws what it decorates for
+the length of the animation (a point's, the top plain layer's).
 """
 function use_composition!(scene::Scene, comp::Composition)
     scene.composition = comp
@@ -339,10 +348,19 @@ end
 # composition does not draw the roots, so ReplacementTransform,
 # TransformMatchingTex and FadeTransform of a layered mobject end with the
 # target IN the layer — or, without one, among the roots (ManimGL's remove+add).
+# A copy `play!` put in a layer (TransformFromCopy's) gives way to its target
+# only where no layer draws that target already: never a second copy of it,
+# never a move.
 function _stage_replace!(scene::Scene, old::Mobject, new::Mobject)
-    if scene.composition !== nothing && _replace_in_composition!(scene.composition, old, new)
-        remove!(scene, old)                  # its root entry too, if play! made one
-        return scene
+    if scene.composition !== nothing
+        if haskey(scene.companions, old) && _drawn_by_layers(scene.composition, new)
+            remove!(scene, old)
+            return scene
+        end
+        if _replace_in_composition!(scene.composition, old, new)
+            remove!(scene, old)              # its root entry too, if play! made one
+            return scene
+        end
     end
     remove!(scene, old)
     add!(scene, new)
@@ -360,6 +378,121 @@ function _replace_in_composition!(comp::Composition, old::Mobject, new::Mobject)
         layer.mask === nothing || (done |= _replace_in_list!(layer.mask.content, old, new))
     end
     return done
+end
+
+# ── what an animation builds for itself, under a composition ───────────
+
+"""
+    _drawing_layers(comp) → Vector{Tuple{Layer,Bool}}
+
+(layer, plain) for each layer whose content is drawn, bottom to top, through
+precomps. The layer after a matte is that matte's coverage, not picture, and
+is left out. `plain` means drawn as the direct path would draw it: in the
+scene's camera, with no effect, mask, matte or window, `:normal` blend and
+full opacity (and inside a precomp that is plain itself).
+"""
+_drawing_layers(comp::Composition) = _drawing_layers!(Tuple{Layer,Bool}[], comp, true)
+
+function _drawing_layers!(out::Vector{Tuple{Layer,Bool}}, comp::Composition, plain::Bool)
+    layers = comp.layers
+    i = 1
+    while i <= length(layers)
+        layer = layers[i]
+        i += 1
+        layer.content === nothing && continue
+        layer.matte === nothing || (i += 1)          # the next one is its coverage
+        open = plain && isempty(layer.effects) && layer.blend === :normal &&
+               layer.opacity == 1 && layer.matte === nothing && layer.mask === nothing &&
+               layer.camera === nothing && layer.window === nothing
+        if layer.content isa Composition
+            _drawing_layers!(out, layer.content, open)
+        else
+            push!(out, (layer, open))
+        end
+    end
+    return out
+end
+
+"Whether a layer of `comp` draws `m`: as content, or inside content."
+function _drawn_by_layers(comp::Composition, m::Mobject)
+    drawn = _family_set(Iterators.flatten(layer.content for (layer, _) in _drawing_layers(comp)))
+    return haskey(drawn, m)
+end
+
+"""
+    _home_layer(comp, anchor) → Layer or nothing
+
+Where what an animation builds for itself is drawn: the first layer, bottom
+to top, that draws `anchor` or a part of it; for a point, or an anchor no
+layer draws, the top plain layer (see [`_drawing_layers`](@ref)); `nothing`
+when there is none.
+"""
+function _home_layer(comp::Composition, anchor)
+    layers = _drawing_layers(comp)
+    if anchor isa Mobject
+        family = get_family(anchor)
+        for (layer, _) in layers
+            drawn = _family_set(layer.content)
+            (haskey(drawn, anchor) || any(x -> haskey(drawn, x), family)) && return layer
+        end
+    end
+    for (layer, plain) in Iterators.reverse(layers)
+        plain && return layer
+    end
+    return nothing
+end
+
+"""
+The first stack frame outside the package, as `(file, line)`: the user's
+`play!`, however deep the play loop reached the code that asks (a
+Succession's later turn, a nested group). `("", 0)` when there is none.
+"""
+function _user_frame()
+    package = dirname(@__DIR__)               # …/src
+    for frame in stacktrace()
+        frame.from_c && continue
+        file = String(frame.file)
+        startswith(file, package) && continue
+        return file, Int(frame.line)
+    end
+    return "", 0
+end
+
+"""
+    _show_companions!(scene, anim)
+
+With a composition mounted, put what `anim` builds for itself (the outline of
+a `Circumscribe`, the lines of a `Flash`, the copies of a `TransformFromCopy`
+— whatever names a `drawn_with`) at the end of its [`_home_layer`](@ref), for
+the length of the animation: a remover takes it out again, and a copy that a
+transform replaces leaves its target there. Only a mobject no layer holds yet
+is placed — what the scene adds is still drawn only when a layer holds it,
+and a scene that files its additions in layers itself has placed it already.
+With no layer to put it in, a warning names the `play!` line.
+"""
+function _show_companions!(scene::Scene, anim::Animation)
+    scene.composition === nothing && return scene
+    pairs = _companions(anim)
+    isempty(pairs) && return scene
+    placed = _family_set(_content_mobjects(scene.composition))
+    for (m, anchor) in pairs
+        haskey(placed, m) && continue
+        layer = _home_layer(scene.composition, anchor)
+        if layer === nothing
+            file, line = _user_frame()
+            @warn("$(nameof(typeof(anim))) draws a $(nameof(typeof(m))) of its own, but the " *
+                  "composition has no layer to draw it in: add a plain Layer, or put the " *
+                  "mobject in one before play!", _file = file, _line = line)
+            continue
+        end
+        push!(layer.content, m)
+        for x in get_family(m)
+            placed[x] = nothing
+        end
+        placed[m] = nothing
+        scene.companions[m] = nothing
+    end
+    return scene
 end
 
 # ── draw order ─────────────────────────────────────────────────────────
@@ -737,6 +870,10 @@ function play!(scene::Scene, anims::Animation...; run_time = nothing)
     # parts that begin! padded with members of its own (a Transform's
     # align_data!) is drawn now; everything else is already known.
     _stage_animated!(scene, anim)
+    # With a composition, what the animation builds for itself (an outline,
+    # copies made in begin!) joins the layer of what it decorates.
+    empty!(scene.companions)
+    _show_companions!(scene, anim)
 
     # Skip mode: everything before the target checkpoint costs only the
     # construction of its objects. The animation is still begun and finished,
@@ -749,6 +886,7 @@ function play!(scene::Scene, anims::Animation...; run_time = nothing)
         scene.t += n / scene.fps
         scene.frames += n
         clean_up!(anim, scene)
+        empty!(scene.companions)
         return scene
     end
 
@@ -783,6 +921,7 @@ function play!(scene::Scene, anims::Animation...; run_time = nothing)
     # Transform variants' swap, FadeTransform's restore — one method per
     # animation (animations.jl), the same under a Timeline.
     clean_up!(anim, scene)
+    empty!(scene.companions)
     return scene
 end
 

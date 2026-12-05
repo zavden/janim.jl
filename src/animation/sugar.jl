@@ -152,8 +152,10 @@ function CircleIndicate(m::Mobject; color = YELLOW, scale_factor::Real = 1.2,
     set_stroke!(c; color, width = 3.0)
     set_fill!(c; opacity = 0.0)
     move_to!(c, get_center(m))
-    return Succession(ShowCreation(c; run_time = run_time / 2),
-                      FadeOut(c; run_time = run_time / 2); kw...)
+    s = Succession(ShowCreation(c; run_time = run_time / 2),
+                   FadeOut(c; run_time = run_time / 2); kw...)
+    s.base.drawn_with = m                    # the circle is drawn in m's layer
+    return s
 end
 
 # ── over LaggedStart ────────────────────────────────────────────────────────
@@ -227,7 +229,9 @@ function BroadcastRipple(m::Mobject; focal_point = ORIGIN, n::Int = 5,
                                nothing, nothing, () -> target, nothing,
                                NTuple{3,Mobject}[], Bool[]))
     end
-    return LaggedStart(anims...; lag_ratio, run_time, kw...)
+    g = LaggedStart(anims...; lag_ratio, run_time, kw...)
+    g.base.drawn_with = m                    # the rings are drawn in m's layer
+    return g
 end
 
 """

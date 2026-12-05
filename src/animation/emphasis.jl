@@ -63,9 +63,11 @@ function FocusOn(target; opacity::Real = 0.2, color = GREY_C, run_time::Real = 2
         set_fill!(d; color, opacity)
         return d
     end
-    return Transform(AnimBase(; mobject = make_start(), run_time, remover = true, kw...),
-                     nothing, nothing, make_target, make_start,
-                     NTuple{3,Mobject}[], Bool[])
+    t = Transform(AnimBase(; mobject = make_start(), run_time, remover = true, kw...),
+                  nothing, nothing, make_target, make_start,
+                  NTuple{3,Mobject}[], Bool[])
+    t.base.drawn_with = target isa Mobject ? target : center     # the disc's layer
+    return t
 end
 
 """
@@ -99,6 +101,7 @@ function Flash(target; color = YELLOW, line_length::Real = 0.2,
     g = AnimationGroup(anims...; run_time, kw...)
     g.base.mobject = group
     g.base.remover = true
+    g.base.drawn_with = target isa Mobject ? target : center     # the lines' layer
     return g
 end
 
@@ -142,6 +145,7 @@ function Circumscribe(m::Mobject; shape::Symbol = :rectangle, buff::Real = 0.1,
     g = ShowCreationThenFadeOut(outline; run_time, kw...)
     g.base.mobject = outline
     g.base.remover = true
+    g.base.drawn_with = m                    # the outline is drawn in m's layer
     return g
 end
 
