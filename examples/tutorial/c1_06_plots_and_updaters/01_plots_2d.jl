@@ -7,7 +7,8 @@
 #     c2p(ax, x, y) / coords_to_point     data  → scene point
 #     p2c(ax, point) / point_to_coords    point → data
 #     plot(ax, f; x_range, n, color, discontinuities)
-#     plot!(graph, ax, f)                 re-sample IN PLACE (the hot loop)
+#     plot!(graph, ax, f)                 re-sample IN PLACE (the hot loop),
+#                                         over the graph's own x range
 #     get_area(ax, f, x0, x1) · get_graph_label · get_v_line · get_h_line
 #
 # THE DESIGN DECISION, and everything else follows from it: the map is DERIVED

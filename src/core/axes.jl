@@ -456,15 +456,23 @@ met: the anchors are overwritten in place, so a graph animating
 inside an updater at 60 fps costs the same as any other per-frame maths.
 
 Use `plot` when you write the scene once; use `plot!` in the hot loop.
+
+Without `x_range` the new samples run over the graph's OWN domain: the x of
+its first and last points, read through the axes' map. A graph plotted on
+`[1, 4]` of an axis from -5 to 5 stays on `[1, 4]`; it does not jump to the
+axis's ends. Nothing is stored for it: the domain is read off the geometry,
+as the map is, and as ManimGL's `bind_graph_to_func` keeps the x of every
+point. An explicit `x_range` still wins.
 """
 function plot!(graph::VMobject, ax::Axes, f; x_range = nothing, n::Int = 100)
-    xa = ax.x_axis
-    x0, x1 = x_range === nothing ? (xa.x_min, xa.x_max) :
-             (Float64(x_range[1]), Float64(x_range[2]))
     pts = get_points(graph)
     np = length(pts)
     np >= 3 || throw(ArgumentError(
         "plot!: the graph has no points yet — build it once with `plot` first"))
+    xa = ax.x_axis
+    x0, x1 = x_range === nothing ?
+             (point_to_number(xa, pts[1]), point_to_number(xa, pts[end])) :
+             (Float64(x_range[1]), Float64(x_range[2]))
     # a corner path is 2k+1 points: anchors on the odd indices, handles at the
     # midpoints. Rewriting both in one pass keeps this allocation-free.
     nanchor = (np + 1) ÷ 2
