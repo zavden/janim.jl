@@ -1,6 +1,6 @@
 # demo/ — cosas que Janim hace y Manim no puede
 
-Doce escenas cortas (9–23 s, 1280×720) para una demostración: cada una vive
+Quince escenas cortas (9–23 s, 1280×720) para una demostración: cada una vive
 sobre UNA capacidad que ni ManimCE ni ManimGL tienen — el compositor por
 capas y todo lo que cuelga de él (máscaras, modos de fusión, efectos, una
 cámara por capa) más la física SciML dentro de un updater y una nube de un
@@ -57,6 +57,9 @@ algo más estrecho, con un aviso `gaussian-kernel-radius-limit`.
 | 10 | `10_motion_blur.jl` | **motion blur** (`motion_blur = 8, shutter = 0.5`) tal como se escribiría: el estado avanza entre sub-exposiciones, así que la rueda, las órbitas y el barrido de cámara se emborronan por su trayectoria real. No se renderiza: ver arriba. | 9 s |
 | 11 | `11_chase_camera.jl` | **persecución y minimapa**: un cometa por un nudo trébol con la principal orbitando, una cámara de PERSECUCIÓN por updater (lo que en CE pide un `ZoomedScene`) y un minimapa cenital en ventana cuadrada; el HUD con `fix_in_frame!` no derrapa. `examples/scenes/12_chase_camera.jl` con diez segundos más de vuelo. | 22 s |
 | 12 | `12_motion_blur.jl` | **motion blur**, la variante con el título «Welcome to JANIM» (`motion_blur = 8, shutter = 0.5`). No se renderiza: ver arriba. | — |
+| 13 | `13_four_baubles.jl` | **un trazador de rayos como efecto de capa** propio: cuatro bolas espejo que se tocan y un zoom ×500 al fractal que forman sus reflejos. Sin malla ni textura. | 13 s |
+| 14 | `14_three_dots.jl` | **un millón de copias del problema de tres cuerpos**, integradas en los hilos y contadas como luz en una matriz que enseña un `ImageMobject`, con `Bloom`. Lanzarla con `-t 6`. | 12 s |
+| 15 | `15_million_pendulums.jl` | **un péndulo doble por píxel** (921.600), integrado en un updater; encima se deduce la fórmula de la isla que nunca vuelca, y la cuenta se lee de la simulación. Lanzarla con `-t 6`. | 13 s |
 
 ## Lo que cuesta verlas bien (y por qué está así)
 
