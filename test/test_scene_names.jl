@@ -102,7 +102,7 @@ end
     @test hash01(1) == hash01(1, 0) == hash01(1, 0, 0) && 0 <= hash01(5) < 1
     xs, ys = (-1.0, 0.0, 0.3, 2.0, 2.5, 7.0), (4.0, -1.0, 0.25, 0.25, 9.0, 1 / 3)
     questions = [(parse(Float64, x), parse(Float64, value)) for (x, value) in rows_of("interp")]
-    @test length(questions) == 15
+    @test length(questions) == 18
     @test all(((x, value),) -> interp(x, xs, ys) === value, questions)
     @test interp(first.(questions), collect(xs), collect(ys)) == last.(questions)
     @test interp(1, [0, 2], [Point3f(0, 0, 0), Point3f(4, 2, 0)]) ≈ [2, 1, 0]
