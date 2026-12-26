@@ -11,8 +11,11 @@ using Janim
 using Test
 using StaticArrays: SVector
 
+"Janim.py's `hash01`, under the name it has here."
+const _rd_hash = isdefined(Janim, :hash01) ? Janim.hash01 : Janim._hash01
+
 "The i-th number of the vector of length n, as test/data/sums.py writes it."
-_rd_number(i, n) = ldexp(2 * Janim._hash01(11, i, n) - 1, floor(Int, 12 * Janim._hash01(12, i, n)) - 6)
+_rd_number(i, n) = ldexp(2 * _rd_hash(11, i, n) - 1, floor(Int, 12 * _rd_hash(12, i, n)) - 6)
 
 _rd_same(a, b) = a === b || (println("    ", a, " and not ", b); false)
 
@@ -27,7 +30,7 @@ _rd_same(a, b) = a === b || (println("    ", a, " and not ", b); false)
         p = [Point3f(_rd_number(3i - 2, 5000 + n), _rd_number(3i - 1, 5000 + n), _rd_number(3i, 5000 + n)) for i in 1:n]
         @test Tuple(Float64.(Janim.ordered_sum(p))) === Tuple(expected[3:5])
         # where the engine uses it: a path walked by its length (`TransformMatchingShapes`)
-        path = [SVector(0.01i, Janim._hash01(13, i, n), 0.0) for i in 1:2n+1]
+        path = [SVector(0.01i, _rd_hash(13, i, n), 0.0) for i in 1:2n+1]
         @test Tuple(Janim._resample(path, 64)[41]) === Tuple(expected[6:8])
     end
 
