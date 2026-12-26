@@ -433,8 +433,13 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 - DrawCurvedArrow(start, stop; path_arc, tip_start_scale, tip_reveal_portion,
   arrow kwargs...) — Janim only, neither engine has it. A curved arrow that is
   DRAWN, not scaled: the head rides the leading end at full size along the
-  arc. GrowArrow is GrowFromPoint, so it INFLATES the arrow instead; both are
-  here and they are different animations. It takes the arrow's ARGUMENTS (it
+  arc. GrowArrow is GrowFromPoint, so it INFLATES the arrow instead (both are
+  here and they are different animations); GrowArrow(arrow; along = true)
+  DRAWS an arrow that already exists along its own spine, the head riding the
+  end at its size, and ends on the arrow itself to the bit. A DoubleArrow
+  grows from the middle of its spine to both heads, with or without `along`;
+  a mobject without points of its own (a group of arrows) is an ArgumentError
+  that says what to write. DrawCurvedArrow takes the arrow's ARGUMENTS (it
   rebuilds the partial arrow each frame and a built Arrow does not remember
   its arc), and `play!` registers the mobject it makes. Colour it with
   fill_color: an Arrow is drawn by its fill and `color` sets a stroke of

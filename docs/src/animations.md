@@ -102,7 +102,8 @@ DrawBorderThenFill(m)
 GrowFromCenter(m)
 GrowFromPoint(m, p)
 GrowFromEdge(m, LEFT)
-GrowArrow(arrow)
+GrowArrow(arrow)                    # scaled from its tail; a DoubleArrow, from its middle
+GrowArrow(arrow; along = true)      # drawn along its own spine
 SpinInFromNothing(m; angle = PI)
 ShrinkToCenter(m)
 ```
@@ -115,6 +116,14 @@ the path's arc length instead (`Uncreate` takes it too). [`Write`](@ref) is the
 text version, drawing glyph by glyph.
 [`Uncreate`](@ref) and [`Unwrite`](@ref) hand the mobject back INTACT rather
 than leaving an empty husk, so `add!` after one of them shows something.
+
+[`GrowArrow`](@ref) is ManimGL's: the arrow scaled up from its tail, head and
+all. On a curved arrow that reads as a bent shape swelling, so `along = true`
+draws it instead: the shaft is the first stretch of the finished shaft and the
+head rides its end at full size. It reads the arc off the arrow's points when
+the animation begins, so the arrow may have been moved, turned or scaled since
+it was built. [`DrawCurvedArrow`](@ref) is the same gesture from the arguments
+of an arrow that does not exist yet.
 
 **`FadeIn` fades towards the CURRENT state.** To reveal something that is
 already hidden, `Transform` it towards a copy carrying the target opacity —

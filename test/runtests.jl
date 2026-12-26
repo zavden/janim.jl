@@ -56,6 +56,7 @@ end
 end
 
 include("test_partial_tips.jl")
+include("test_grow_arrow.jl")
 include("test_brace.jl")
 include("test_wiggle.jl")
 include("test_code.jl")
