@@ -876,9 +876,13 @@ function input_to_graph_point(cs::_AxesLike, x::Real, graph::VMobject)
     at(p) = point_to_number(xa, p)
     count = get_num_curves(graph)
     count > 0 || throw(ArgumentError("input_to_graph_point: the graph has no points"))
+    ends = Point3f[graph.points[1], graph.points[end]]
     for k in 1:count
         a, h, b = get_nth_curve_points(graph, k)
-        a == h && continue                              # the jump between two pieces of the graph
+        if a == h                                       # the jump between two pieces of the graph
+            push!(ends, b, a)
+            continue
+        end
         xa0, xa1 = at(a), at(b)
         min(xa0, xa1) <= x <= max(xa0, xa1) || continue
         # x(t) = x on this quadratic, by the formula that does not cancel
@@ -888,12 +892,12 @@ function input_to_graph_point(cs::_AxesLike, x::Real, graph::VMobject)
         t = Float32(clamp(t, 0, 1))
         return Point3f((1 - t)^2 * a + 2t * (1 - t) * h + t^2 * b)
     end
-    # the two ends, which the drawing rounded to Float32
-    for p in (graph.points[1], graph.points[end])
+    # the ends of each piece, which the drawing rounded to Float32
+    for p in ends
         abs(at(p) - x) <= 1e-5 * (xa.x_max - xa.x_min) && return p
     end
     throw(ArgumentError(
-        "input_to_graph_point: x = $x is outside the graph, which runs from " *
+        "input_to_graph_point: the graph has no point at x = $x; it runs from " *
         "$(round(at(graph.points[1]); digits = 4)) to $(round(at(graph.points[end]); digits = 4))"))
 end
 
