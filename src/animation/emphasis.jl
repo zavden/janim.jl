@@ -197,7 +197,7 @@ function interpolate!(w::Wiggle, alpha::Real)
     for (sub, from) in w.pairs
         _restore_points!(sub, from)
     end
-    a = w.base.rate_func(clamp(alpha, 0, 1))
+    a = _sub_alpha(w.base, alpha, 1, 1)
     mob = w.base.mobject
     center = get_bounding_box_point(w.base.starting_mobject, ORIGIN)
     # a passing pose that ends where it began: its swell moves points only

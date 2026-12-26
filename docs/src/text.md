@@ -133,6 +133,9 @@ place that knows which glyph came from which character — **a space produces no
 child**, so glyph number ≠ character number, and colouring by index afterwards
 is a bug waiting to happen.
 
+[`span`](@ref) is the way to take a piece afterwards, by its text and not by
+counting: see below.
+
 **A missing weight is an ERROR, not a silent fallback.** Font lookup is fuzzy
 and always answers with something, so an absent `:bold` would quietly hand you
 the regular face; Janim checks and complains instead.
@@ -143,6 +146,29 @@ project of their own, declared as a concession rather than left as a bug.
 
 The names are `TextMobject` and `MatrixMobject` because `Text` and `Matrix` are
 taken in Julia, and exporting ours would force every user to qualify theirs.
+
+## A piece of a text, as drawn
+
+```julia
+line = LTex(raw"\textit{necessary} and \textit{sufficient}")
+set_color!(span(line, "sufficient"); color = YELLOW)
+span(line, "s", 2)                    # the second «s» alone
+```
+
+[`span`](@ref)`(m, text)` is a group of the glyphs drawn for a piece of the
+string, for a [`Tex`](@ref), an [`LTex`](@ref), an [`LMathTex`](@ref) or a
+[`TextMobject`](@ref). They are `m`'s own children and nothing is typeset
+again, so the spacing, the kerning and the ligatures stay; `isolate` and `t2c`
+mark the piece before the compile and can change them. The piece is matched as
+it is written in the source, commands and `$` included.
+
+A glyph is not a character: spaces draw nothing, and LaTeX sets ff, fi, fl,
+ffi, ffl, -- and --- as one glyph each. So `line[14:24]` counted in characters
+paints the neighbours, and a piece that cuts a ligature («suf» of
+«sufficient») is an error that says so. Through LaTeX the first call compiles a
+twin of the source with the piece marked in colour, cached as any formula is.
+Through `:math` the piece is found by its own run of glyphs, and where that
+cannot tell two of them apart the error says to use `via = :latex`.
 
 ## Source code
 

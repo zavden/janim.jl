@@ -241,13 +241,14 @@ function begin!(p::PhaseFlow)
 end
 
 function interpolate!(p::PhaseFlow, alpha::Real)
+    now = Float64(_time_spanned_alpha(p.base, alpha))
     if !isnan(p.last_alpha)
-        dt = p.virtual_time * (Float64(alpha) - p.last_alpha)
+        dt = p.virtual_time * (now - p.last_alpha)
         apply_points_function!(p.base.mobject; about_point = ORIGIN) do q
             q + Float32(dt) * Point3f(p.f(q))
         end
     end
-    p.last_alpha = Float64(alpha)
+    p.last_alpha = now
     return p
 end
 

@@ -106,6 +106,34 @@ zero length before getting here.
 """
 inverse_interpolate(a, b, value) = (Float64(value) - Float64(a)) / (Float64(b) - Float64(a))
 
+"""
+    interp(x, xs, ys)
+
+The value at `x` of the broken line through the points `(xs[i], ys[i])`, flat
+outside them — numpy's `np.interp`, to the bit:
+
+```julia
+interp(2.5, [0, 1, 3], [0, 10, 0])           # 2.5: half way down the second leg
+opacity(t) = interp(t, (0, 0.4, 2, 2.6), (0, 1, 1, 0))     # in, hold, out
+```
+
+`xs` must increase. The values may be numbers or points (`Point3f`), and `x`
+may be an array, which gives the array of the values.
+"""
+function interp(x::Real, xs, ys)
+    n = length(xs)
+    n > 0 && n == length(ys) || throw(ArgumentError(
+        "interp: $n abscissas for $(length(ys)) values — one each, and at least one"))
+    x > xs[1] || return 1.0 * (isnan(x) ? x * ys[1] : ys[1])
+    x < xs[n] || return 1.0 * ys[n]
+    j = _last_at_most(xs, x)
+    slope = (ys[j+1] - ys[j]) / (xs[j+1] - xs[j])
+    return slope * (x - xs[j]) + ys[j]
+end
+interp(x::AbstractArray{<:Real}, xs, ys) = map(t -> interp(t, xs, ys), x)
+_last_at_most(xs::AbstractVector, x) = searchsortedlast(xs, x)
+_last_at_most(xs, x) = findlast(<=(x), xs)              # a tuple of keys
+
 # ── angles between vectors (space_ops.py), used by Line/Arrow ───────────────
 
 "The polar θ of the vector projected on xy (GL's angle_of_vector)."

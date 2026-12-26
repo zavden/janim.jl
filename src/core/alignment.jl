@@ -218,6 +218,7 @@ function Base.copy(m::VMobject{S}) where {S}
     # gets its own list so a later `_isolate!` on either side cannot touch the
     # other (the runs themselves are never mutated after construction).
     c.key_runs = m.key_runs === nothing ? nothing : copy(m.key_runs)
+    c.typeset = m.typeset          # shared: the record is immutable
     return c
 end
 
@@ -412,6 +413,7 @@ function become!(@nospecialize(m::VMobject), @nospecialize(other::VMobject))
     # would keep serving the OLD glyph (the memo of `m` itself is dropped
     # below, the ancestors' by the climb)
     m.key_runs = other.key_runs === nothing ? nothing : copy(other.key_runs)
+    m.typeset = other.typeset      # and what `span` answers from
     m.key_group_cache = nothing    # the memo indexed the previous keys
     _expire_key_memos_above!(m)
     return m

@@ -30,14 +30,16 @@ function _spawn_encoder(path::String, bufs::Vector{Vector{UInt8}},
                         free::Channel{Int}, filled::Channel{Int},
                         fps::Int, crf::Int, preset::String,
                         encoder_threads::Union{Nothing,Int},
-                        transparent::Bool = false)
+                        transparent::Bool = false,
+                        colorspace::String = "untagged")
     transparent && return _spawn_encoder_alpha(path, bufs, width, height,
-                                               free, filled, fps)
+                                               free, filled, fps, colorspace)
     return Threads.@spawn begin
         # the first frame only CONFIGURES the encoder: open with
         # any buffer of the right size and write every frame explicitly
         opts = encoder_threads === nothing ? (crf = crf, preset = preset) :
                (crf = crf, preset = preset, threads = string(encoder_threads))
+        opts = merge(opts, _color_options(colorspace))
         w = VideoIO.open_video_out(path, _wrap(bufs[1], width, height);
                                    framerate = fps, scanline_major = true,
                                    encoder_options = opts,
@@ -57,6 +59,17 @@ function _spawn_encoder(path::String, bufs::Vector{Vector{UInt8}},
 end
 
 """
+VideoIO's encoder options for `colorspace` (`_video_colorspace`): none for
+"untagged". VideoIO takes the matrix it converts with from the primaries, so
+the tags are the conversion too. The RANGE is not named here on purpose:
+VideoIO hands `color_range` to swscale, which reads "tv" as full range, and the
+colours come out up to 19 levels off. x264 writes "tv" by itself beside the
+other three.
+"""
+_color_options(colorspace::String) = colorspace == "bt709" ?
+    (colorspace = "bt709", color_primaries = "bt709", color_trc = "bt709") : (;)
+
+"""
 The alpha encoder. It does NOT go through VideoIO: VideoIO drops the alpha
 channel at its door, by design:
 
@@ -70,16 +83,22 @@ looks like it worked.
 So this path pipes raw RGBA into ffmpeg's stdin, which is what Manim does
 too. ProRes 4444 in a `.mov` — the format `-t` produces there, and the one
 every NLE reads. `crf`/`preset` are x264's vocabulary and are not passed:
-ProRes has no use for them.
+ProRes has no use for them. With `colorspace = "bt709"` ffmpeg converts with
+that matrix and writes the four tags; they are set on the frames (`setparams`)
+as well as on the output, since ffmpeg 7 and later take an encoder's primaries
+and transfer from the frames.
 """
 function _spawn_encoder_alpha(path::String, bufs::Vector{Vector{UInt8}},
                               width::Int, height::Int,
                               free::Channel{Int}, filled::Channel{Int},
-                              fps::Int)
+                              fps::Int, colorspace::String = "untagged")
     return Threads.@spawn begin
+        color = colorspace == "bt709" ?
+            `-vf scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuva444p10le,setparams=color_primaries=bt709:color_trc=bt709
+             -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv` : ``
         cmd = `$(ffmpeg()) -y -v error
                -f rawvideo -pix_fmt rgba -s $(width)x$(height) -r $fps -i -
-               -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le $path`
+               -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le $color $path`
         proc = open(cmd, "w")
         n = 0
         try

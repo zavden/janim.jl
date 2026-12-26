@@ -9,7 +9,9 @@ ax = Axes((-3.0, 3.0, 1.0), (-2.0, 2.0, 1.0); width = 8, height = 5,
 add!(scene, ax)
 ```
 
-Each range is `(min, max, step)`.
+Each range is `(min, max, step)`. By name, as ManimCE writes them,
+`Axes(; x_range = (-3, 3, 1), y_range = (-2, 2, 1))` is the same; every
+coordinate system takes both forms.
 
 ## The map
 
@@ -57,11 +59,18 @@ form for an updater.
 Around a graph:
 
 ```julia
+i2gp(ax, 1.2, graph)                       # the point of the graph above x = 1.2
 get_area(ax, graph, 0.0, 1.5; color = BLUE, opacity = 0.35)
+get_riemann_rectangles(ax, graph; x_range = (0, 1.5), dx = 0.25)
 get_graph_label(ax, graph, Tex(raw"f(x)"); x = 1.2, direction = UR)
-get_v_line(ax, point)
+get_v_line(ax, point)                      # dashed, from the x axis up to the point
 get_h_line(ax, point)
 ```
+
+[`i2gp`](@ref) (Manim's short name for [`input_to_graph_point`](@ref)) reads
+the curve that was drawn, so its answer is on the graph wherever the axes have
+gone. The rectangles of [`get_riemann_rectangles`](@ref) stand on the axis, or
+hang from it in red where the graph is below; `rects["negative"]` are those.
 
 ## Tracing a graph
 
@@ -132,9 +141,15 @@ get_tick_range(axis)       # the data values the ticks fall on
 Both axes are ordinary mobjects, so anything in [Layout](layout.md) applies to
 them individually.
 
+`include_tip = true` ends an axis in an arrow head, ManimGL's keyword:
+`Axes((-3, 3, 1), (-2, 2, 1); include_tip = true)`, or for one axis alone
+`x_axis_config = (include_tip = true,)`. The point of the head is at the end of
+the range, and the tick that would lie under it is left out.
+
 ## Reference
 
 [`Axes`](@ref) · [`NumberLine`](@ref) · [`NumberPlane`](@ref) ·
-[`c2p`](@ref) · [`p2c`](@ref) · [`plot`](@ref) · [`get_area`](@ref) ·
+[`c2p`](@ref) · [`p2c`](@ref) · [`plot`](@ref) · [`i2gp`](@ref) ·
+[`get_area`](@ref) · [`get_riemann_rectangles`](@ref) ·
 [`get_graph_label`](@ref) · [`get_origin`](@ref) — in
 [the coordinate reference](api_coordinates.md).

@@ -25,7 +25,7 @@ You can drive the cycle yourself when you want a frame at a particular α — th
 is exactly what [`render_frame`](@ref) and the live window do.
 
 Shared keywords, on every constructor: `run_time`, `rate_func`, `lag_ratio`,
-`remover`. See [`Animation`](@ref).
+`time_span`, `remover`. See [`Animation`](@ref).
 
 ## Transforming
 
@@ -102,7 +102,8 @@ DrawBorderThenFill(m)
 GrowFromCenter(m)
 GrowFromPoint(m, p)
 GrowFromEdge(m, LEFT)
-GrowArrow(arrow)
+GrowArrow(arrow)                    # scaled from its tail; a DoubleArrow, from its middle
+GrowArrow(arrow; along = true)      # drawn along its own spine
 SpinInFromNothing(m; angle = PI)
 ShrinkToCenter(m)
 ```
@@ -115,6 +116,14 @@ the path's arc length instead (`Uncreate` takes it too). [`Write`](@ref) is the
 text version, drawing glyph by glyph.
 [`Uncreate`](@ref) and [`Unwrite`](@ref) hand the mobject back INTACT rather
 than leaving an empty husk, so `add!` after one of them shows something.
+
+[`GrowArrow`](@ref) is ManimGL's: the arrow scaled up from its tail, head and
+all. On a curved arrow that reads as a bent shape swelling, so `along = true`
+draws it instead: the shaft is the first stretch of the finished shaft and the
+head rides its end at full size. It reads the arc off the arrow's points when
+the animation begins, so the arrow may have been moved, turned or scaled since
+it was built. [`DrawCurvedArrow`](@ref) is the same gesture from the arguments
+of an arrow that does not exist yet.
 
 **`FadeIn` fades towards the CURRENT state.** To reveal something that is
 already hidden, `Transform` it towards a copy carrying the target opacity —
@@ -240,6 +249,26 @@ and [their reference](api_composed.md) has the full signatures.
 `run_time` on the animation is its natural length; `run_time` on `play!`
 overrides it for that call. `rate_func` never goes on `play!` — see [Rate
 functions](rate_functions.md).
+
+`time_span = (start, stop)` says WHEN inside the play an animation moves, in
+seconds (ManimGL's keyword):
+
+```julia
+play!(scene,
+    animate(ball, (shift!, 4RIGHT); run_time = 3),
+    FadeIn(label; shift = UP, time_span = (1, 1.5)),
+    FadeOut(arrow; time_span = (2, 3)),
+)
+```
+
+It keeps still until `start`, does its whole motion by `stop` — its
+`rate_func` and its `lag_ratio` inside those seconds — and holds the end. The
+animation lasts `max(run_time, stop)`, so a span lengthens a shorter one and
+never cuts it. On an [`AnimationGroup`](@ref), a [`LaggedStart`](@ref), a
+[`LaggedStartMap`](@ref) or a [`Succession`](@ref) the span is the group's, and
+each member's own counts on the member's clock. A span that is not one (the
+stop before the start, a negative time) is an error where the animation is
+built.
 
 To lay animations out on a timeline without a scene, there is
 [`Timeline`](@ref), which is what the precompilation workload and the tests

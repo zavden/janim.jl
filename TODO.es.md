@@ -102,12 +102,6 @@ An item leaves this file when it is settled.
   dada. Janim.py hace lo mismo que aquí y lo lista como trampa por diseño;
   seguir a GL mueve todas las etiquetas que existen, así que espera una
   decisión en las dos bibliotecas.
-- **Las animaciones no tienen `time_span`.** Las de Janim.py aceptan
-  `time_span=(inicio, fin)` y, desde el 2026-12-05, su `AnimationGroup`, su
-  `Succession` y su `LaggedStartMap` lo respetan como ManimGL master
-  (`b44ba3d4`); Janim.jl no tiene esa palabra clave (da `MethodError`).
-  Añadirla es una funcionalidad aparte, con el reloj del grupo mapeado por el
-  intervalo.
 - **Dos diferencias pequeñas que la ronda de 2026-12 dejó entre las gemelas.**
   `plot!(ax, graph, f)` sin `x_range` vuelve a muestrear entre la primera y la
   última x de la propia gráfica, leídas de sus puntos, así que un trazado hecho

@@ -179,12 +179,20 @@ function _serve(line_str::String, sock = nothing)
         # `--samples`, appended at the END for the fifth time.
         samples = length(parts) >= 13 ?
                   something(tryparse(Int, String(parts[13])), 0) : 0
+        # The client's `JANIM_VIDEO_COLOR`, appended at the END for the sixth
+        # time: the video is written in THIS process (or in its farm, which
+        # inherits), so the variable of the shell that asked has to travel.
+        # Without one, the environment the daemon was started with stands.
+        color = length(parts) >= 14 && parts[14] != "-" ? String(parts[14]) :
+                get(ENV, "JANIM_VIDEO_COLOR", nothing)
         isfile(path) || return "ERR no such file: $path"
-        return _render_mp4(path, name, output, fps, W, H, jobs, from, mb, sh,
-                           nrange, to;
-                           transparent, still, samples,
-                           progress = sock === nothing ? nothing :
-                                      RenderProgress(sock; socket = true))
+        return withenv("JANIM_VIDEO_COLOR" => color) do
+            _render_mp4(path, name, output, fps, W, H, jobs, from, mb, sh,
+                        nrange, to;
+                        transparent, still, samples,
+                        progress = sock === nothing ? nothing :
+                                   RenderProgress(sock; socket = true))
+        end
     end
     if cmd == "preview"
         # The live window, in THIS warm process — a fresh Julia would pay the

@@ -134,6 +134,22 @@ play!(scene, animate(x.tracker, (set_value!, 10.0)); run_time = 3)
 add!(scene, square, AnimatedBoundary(square; cycle_rate = 1.0))
 ```
 
+## A value that passes through its keys
+
+A camera that goes by four places, a dial that follows the words of the
+narration: with one eased animation per leg it brakes at every stop. A
+[`Track`](@ref) is one motion through all of them, called with the time:
+
+```julia
+eye = Track([(0, ORIGIN), (2.5, 4RIGHT), (6, 4RIGHT + 2UP), (8, 4RIGHT + 2UP)])
+add_updater!(scene.frame, f -> move_to!(f, eye(scene.t)))
+add!(scene, scene.frame)                  # the frame's updaters run once it is on stage
+```
+
+It never passes a key (no overshoot between two values), rests where two keys in
+a row are equal, as between 6 and 8 here, and holds its ends outside them. The
+values are numbers or points.
+
 ## `always_redraw`
 
 When something is easier to REBUILD than to update, rebuild it:
@@ -175,6 +191,14 @@ Two renders of the same code produce the same frames, and updaters are where
 that promise is easiest to break. No unseeded randomness and no wall-clock
 time: seed your generator explicitly, and derive anything periodic from the
 frame number or from a tracker rather than from `time()`.
+
+[`hash01`](@ref)`(k1, k2, k3)` is randomness with no generator to seed: a number
+in [0, 1) that depends on its integer arguments and on nothing else, the same
+on every machine and in Janim.py.
+
+```julia
+stars = [Point3f(14 * hash01(k, 1) - 7, 8 * hash01(k, 2) - 4, 0) for k in 1:300]
+```
 
 ## Reference
 

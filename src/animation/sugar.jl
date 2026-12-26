@@ -164,7 +164,7 @@ end
 # (`LaggedStartMap(ShowCreation, tree)`, the literal translation of the .py)
 # is not a `Function` in Julia, so `f::Function` would refuse it.
 """
-    LaggedStartMap(f, group; lag_ratio = 0.05, run_time = 2.0, kw...)
+    LaggedStartMap(f, group; lag_ratio = 0.05, run_time = 2.0, time_span = nothing, kw...)
 
 Apply the same animation to every child of a group, starting each a little
 after the last:
@@ -178,8 +178,8 @@ play!(scene, LaggedStartMap(FadeIn, dots; shift = UP, rate_func = linear))
 `f` takes a mobject and returns an animation. It is `LaggedStart(f.(children)...)`
 with the loop written for you, and it is the shape most "reveal a list" moments
 want. Every other keyword goes to EACH child animation — `f(child;
-kw...)` — as in ManimGL (composition.py:175); only `lag_ratio` and `run_time`
-belong to the group.
+kw...)` — as in ManimGL (composition.py:175); only `lag_ratio`, `run_time` and
+`time_span` belong to the group.
 
 `run_time` is **2.0** because that is what ManimGL puts in the
 signature (`composition.py:171`), not something it computes — a cascade over
@@ -187,11 +187,11 @@ a long row reads too fast at the 1.05 the lag arithmetic gives. Ask for
 `run_time = -1` to get that computed duration back.
 """
 function LaggedStartMap(f, group::Mobject; lag_ratio::Real = 0.05,
-                        run_time::Real = 2.0, kw...)
+                        run_time::Real = 2.0, time_span = nothing, kw...)
     children = collect(group)
     isempty(children) && throw(ArgumentError(
         "LaggedStartMap over a group with no children — there is nothing to animate"))
-    return LaggedStart([f(c; kw...) for c in children]...; lag_ratio, run_time)
+    return LaggedStart([f(c; kw...) for c in children]...; lag_ratio, run_time, time_span)
 end
 
 """
@@ -397,7 +397,7 @@ end
 
 function interpolate!(s::ShowIncreasingSubsets, alpha::Real)
     n = length(s.children)
-    a = s.base.rate_func(clamp(Float64(alpha), 0.0, 1.0))
+    a = _sub_alpha(s.base, alpha, 1, 1)
     shown = clamp(ceil(Int, a * n), 0, n)
     for (i, child) in enumerate(s.children)
         visible = s.one_at_a_time ? (i == max(shown, 1)) : (i <= shown)
@@ -406,7 +406,7 @@ function interpolate!(s::ShowIncreasingSubsets, alpha::Real)
     return s
 end
 
-finish!(s::ShowIncreasingSubsets) = (interpolate!(s, s.base.final_alpha); s)
+finish!(s::ShowIncreasingSubsets) = (interpolate!(s, _closing_alpha(s.base)); s)
 
 """
 Show or hide one child by its opacity, restoring what it had from `saved`.

@@ -283,6 +283,8 @@ function TexturedSurface(surf::Surface, image; opacity::Real = 1.0)
 end
 
 pixel_size(m::TexturedSurface) = (size(m.pixels, 2), size(m.pixels, 3))
+mesh_normals!(m::TexturedSurface) =
+    (_mesh_normals!(m.d_normal_points, m.points, m.indices, m.resolution); m)
 set_opacity!(m::TexturedSurface, op::Real) = (m.opacity = clamp(Float64(op), 0, 1); m)
 get_opacity(m::TexturedSurface) = m.opacity
 set_pixels!(m::TexturedSurface, px::Array{UInt8,3}) =

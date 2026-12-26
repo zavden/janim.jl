@@ -159,11 +159,13 @@ yourself when you are done with it. Without a cursor this is plain
 """
 function UntypeWithCursor(text::VMobject, cursor::Union{Nothing,Mobject} = nothing;
                           run_time::Real = -1, time_per_char::Real = 0.06,
-                          buff::Real = 0.1, kw...)
+                          buff::Real = 0.1, time_span = nothing, kw...)
     n = length(text)
     n > 0 || throw(ArgumentError("that mobject has no glyphs to remove"))
     rt = run_time < 0 ? max(0.5, n * Float64(time_per_char)) : Float64(run_time)
-    erasing = RemoveTextLetterByLetter(text; run_time = rt, time_per_char, kw...)
+    # the span is the pair's: on `erasing` alone, the cursor would run ahead
+    erasing = RemoveTextLetterByLetter(text; run_time = rt, time_per_char,
+                                       time_span = cursor === nothing ? time_span : nothing, kw...)
     cursor === nothing && return erasing
     # NOT a do-block: `UpdateFromAlphaFunc` takes the MOBJECT first
     chase = function (c, a)
@@ -172,7 +174,7 @@ function UntypeWithCursor(text::VMobject, cursor::Union{Nothing,Mobject} = nothi
         return next_to!(c, text[shown], RIGHT; buff)
     end
     follow = UpdateFromAlphaFunc(cursor, chase; run_time = rt, rate_func = linear)
-    return AnimationGroup(erasing, follow; run_time = rt)
+    return AnimationGroup(erasing, follow; run_time = rt, time_span)
 end
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -275,7 +277,7 @@ function begin!(s::SpiralIn)
 end
 
 function interpolate!(s::SpiralIn, alpha::Real)
-    a = s.base.rate_func(clamp(Float64(alpha), 0.0, 1.0))
+    a = _sub_alpha(s.base, alpha, 1, 1)
     fade = s.fade_in_fraction == 0 ? 1.0 : min(1.0, a / s.fade_in_fraction)
     center = s.shape_center
     for (shape, start) in s.pairs
@@ -291,7 +293,7 @@ function interpolate!(s::SpiralIn, alpha::Real)
 end
 
 function finish!(s::SpiralIn)
-    s.base.final_alpha == 1 || return (interpolate!(s, s.base.final_alpha); s)
+    s.base.final_alpha == 1 || return (interpolate!(s, _closing_alpha(s.base)); s)
     for (shape, start) in s.pairs
         _spiral_restore!(shape, start)
     end

@@ -61,6 +61,7 @@ include("core/image.jl")         # ImageMobject / TexturedSurface
 include("core/model.jl")         # ThreeDModel (OBJ → Group of meshes)
 include("core/dots.jl")          # DotCloud / TrueDot / GlowDots
 include("core/fields.jl")        # VectorField / StreamLines
+include("core/tracks.jl")        # Track: a value that passes through its keys
 include("core/composed.jl")      # mobjects composed of mobjects (course 4.1.3)
 include("core/probability.jl")   # SampleSpace
 include("core/polylabel.jl")     # polylabel and LabeledPolygram
@@ -144,7 +145,7 @@ export backend, gpu_info, GPUValidationError, GPUDeviceLostError, demo_triangle_
 export Camera, render_mobjects, save_ppm
 
 # ── game loop ───────────────────────────────────────────────────────────────
-export Scene, render_frame, animation_map, describe, save_png, use_composition!,
+export Scene, render_frame, animation_map, count_frames, describe, save_png, use_composition!,
     checkpoint!, render_from, checkpoint_states, checkpoint_valid,
     clear_checkpoints!
 
@@ -185,13 +186,13 @@ export Mask, crop, BoxBlur, DirectionalBlur, RadialBlur, Bloom,
     render_frame_motion
 
 # ── text ────────────────────────────────────────────────────────────────────
-export Tex, TextMobject, config_tex!, TransformMatchingTex, TransformMatchingShapes
+export Tex, TextMobject, span, config_tex!, TransformMatchingTex, TransformMatchingShapes
 # ManimCE's highlighted listing: its three parts and its two style helpers
 export Code, get_code_lines, get_line_numbers, get_background, get_styles_list,
     get_pygments_style
 
 # ── 3D ──────────────────────────────────────────────────────────────────────
-export Surface, Sphere, Torus, PlaneXY, unit_normals, SurfaceMesh,
+export Surface, Sphere, Torus, PlaneXY, unit_normals, mesh_normals!, SurfaceMesh,
     ImplicitFunction, ThreeDModel,
     set_shading!, apply_depth_test!, fix_in_frame!, set_color!,
     reorient!, set_euler_angles!, increment_euler_angles!, get_euler_angles,
@@ -239,9 +240,11 @@ export Point3f,   # the engine's point type (GeometryBasics)
     DEFAULT_MOBJECT_COLOR, DEFAULT_LIGHT_COLOR,
     # points, style and family
     get_points, set_points!, append_points!, clear_points!,
-    get_num_points, has_points, get_all_points, set_stroke!, set_backstroke!, set_fill!,
+    get_num_points, has_points, get_all_points, note_changed_data!,
+    set_stroke!, set_backstroke!, set_fill!,
     set_style!, fade!, DEFAULT_STROKE_WIDTH,
-    add!, remove!, get_family, tag,
+    add!, remove!, set_submobjects!, replace_submobject!, insert_submobject!,
+    get_family, tag,
     vmob,      # the base constructor IS the extension seam
     # paths
     start_new_path!, add_line_to!, add_quadratic_bezier_to!,
@@ -252,6 +255,8 @@ export Point3f,   # the engine's point type (GeometryBasics)
     # curves
     reverse_points!, insert_n_curves!, get_subcurve, CurvesAsSubmobjects,
     get_nth_curve_points, get_anchors, get_handles, get_vertices,
+    # what an outline encloses
+    flatten, signed_area, winding_number,
     # bounding box
     get_bounding_box, get_bounding_box_point, get_center, get_center_of_mass,
     get_real_center_of_mass,
@@ -270,7 +275,7 @@ export Point3f,   # the engine's point type (GeometryBasics)
     suspend_updating!, resume_updating!, has_updaters, has_time_based_updaters,
     # algebra
     rotation_matrix, rotate_vector, compass_directions,
-    quadratic_bezier_points_for_arc, interpolate, inverse_interpolate,
+    quadratic_bezier_points_for_arc, interpolate, inverse_interpolate, interp,
     angle_of_vector, angle_between_vectors, rotation_between_vectors
 
 # ── cross-cutting foundations ───────────────────────────────────────────────
@@ -297,6 +302,7 @@ export center!, align_on_border!, to_edge!, to_corner!, next_to!, align_to!,
     match_coord!, match_x!, match_y!, match_z!,
     match_dim_size!, match_width!, match_height!, match_depth!,
     match_color!, match_style!, get_color,
+    get_fill_color, get_fill_opacity, get_stroke_color, get_stroke_opacity, get_stroke_width,
     arrange!, arrange_in_grid!, surround!, replace!,
     space_out_submobjects!
 # addressing children by key
@@ -310,6 +316,7 @@ export NumberLine, Axes, NumberPlane, ComplexPlane, PolarPlane, ThreeDAxes,
     get_number_mobject, add_numbers!, add_coordinate_labels!, get_default_coordinate_values,
     get_tick_range, tick_range, get_origin,
     get_x_axis, get_y_axis, plot, plot!, get_area, get_graph_label,
+    input_to_graph_point, i2gp, get_riemann_rectangles,
     get_v_line, get_h_line, polar_to_point,
     # the free-standing curve, and the graph through the axes
     ParametricCurve, FunctionGraph, get_parametric_curve,
@@ -334,7 +341,8 @@ export DotCloud, TrueDot, GlowDot, GlowDots,
 
 # fields: one batched VMobject per field, RK4 + counter-hash flow
 export VectorField, TimeVaryingVectorField, update_vectors!,
-    StreamLines, AnimatedStreamLines, ode_solution_points
+    StreamLines, AnimatedStreamLines, ode_solution_points,
+    hash01                    # the random numbers of a scene that repeats
 
 # the rest of the shape zoo
 export Ellipse, AnnularSector, Sector, Annulus, ArcBetweenPoints, Elbow,
@@ -389,7 +397,7 @@ export Animation, Transform, ShowCreation, Create, FadeIn, FadeOut,
     # emphasis
     Indicate, Flash, Circumscribe, FocusOn, Wiggle, SurroundingRectangle,
     # trackers and the numbers they drive
-    ValueTracker, ComplexValueTracker, get_value, set_value!, increment_value!, Group,
+    ValueTracker, ComplexValueTracker, get_value, set_value!, increment_value!, Track, Group,
     DecimalNumber, IntegerMobject, set_number!, always_redraw,
     ChangingDecimal, ChangeDecimalToValue, CountInFrom,
     # the camera as an animatable mobject
