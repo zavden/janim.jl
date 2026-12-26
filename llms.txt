@@ -120,6 +120,11 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   `b` may be mobjects: their edges are used. CAREFUL with Dot: it fixes
   fill_color=WHITE itself, so `color=` is swallowed — write
   `Dot(p; fill_color = BLUE)`. GL does the same; only CE honours `color` there.
+- Dashes: DashedVMobject(m; num_dashes=15, positive_space_ratio=0.5) cuts by
+  curve parameter, as GL (dots in a rounded corner, bars on its sides);
+  by_length = true cuts dashes of one arc length (CE's equal_lengths: a closed
+  path's seam falls on a gap, an open one ends on dashes; the subpaths share
+  the dashes by length).
 - Braces: Brace(m, DOWN; buff=0.2, sharpness=2) is ManimCE's brace path (two
   curls, a tip, straight runs that grow with the span; 0.273 deep at any
   span), FILLED by `color` with no outline unless `stroke_width`, and no
