@@ -87,6 +87,11 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   (protocol verb `preview`); Ctrl-C on the client also closes the window.
   `--samples 4` previews with the SAME MSAA a render would use —
   what you see is what `janim render --samples 4` writes.
+- Changing the ENGINE: `julia --project=. test/frame_hashes.jl seal DIR` takes
+  the SHA-256 of every frame of the example scenes (minutes; `--only SUBSTR`
+  for a part), before and after; `compare BEFORE AFTER` names each scene that
+  moved and its first frame. One route at a time: frames agree within a route,
+  not across them.
 
 ## Essential API (exports, Manim style)
 

@@ -42,6 +42,16 @@ different GPU the native route's bytes differ BY DESIGN while the picture stays
 the same. The WINDOW SYSTEM, on the other hand, is not part of the bytes: under
 one driver an X11 process and a Wayland process render the same frame.
 
+`test/frame_hashes.jl` takes the hashes of every example scene (640×360 at
+10 fps), so a change to the engine can be checked frame by frame. Seal, change,
+seal again and compare; it names the scenes that moved and their first frame:
+
+```
+julia --project=. test/frame_hashes.jl seal before
+julia --project=. test/frame_hashes.jl seal after
+julia --project=. test/frame_hashes.jl compare before after
+```
+
 ### The WebGPU backend
 
 The renderer is WebGPU, and the only one: `backend()` reports `:wgpu`, and

@@ -129,11 +129,12 @@ An item leaves this file when it is settled.
 
 ## Testing and release
 
-- **No test suite ships with the repository.** The release was verified with
-  session harnesses: per-frame SHA-256 of every example and demo at 640×360
-  and 10 fps, before and after each port (`history/2026-10/LINUX.md`, §6).
-  Turn that into a `test/` suite with per-route reference hashes, and run it
-  on the three platforms.
+- **El repositorio no trae huellas de referencia.** `test/runtests.jl` es la
+  suite, y `test/frame_hashes.jl` saca el SHA-256 de cada fotograma de las 126
+  escenas de ejemplo (640×360 a 10 fps) y compara dos sellos de una misma
+  ruta, antes y después de un cambio, como se verificó la versión
+  (`history/2026-10/LINUX.md`, §6). Falta un juego de huellas de referencia por
+  ruta con el que comparar una copia limpia, y pasarlo en las tres plataformas.
 - **Not in the General registry.** Installation is a clone plus
   `Pkg.instantiate()`; using Janim from another environment needs `] dev`.
   Registering needs the `[compat]` review above and a decision on the
