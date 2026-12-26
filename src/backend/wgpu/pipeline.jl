@@ -94,10 +94,31 @@ function _unpremultiply!(bytes::Vector{UInt8})
 end
 
 """
-    FramePipeline(gpu, target, path; fps, crf, preset, encoder_threads, transparent)
+The colours a player shows, asked by `colorspace` or, when it is `nothing`, by
+`JANIM_VIDEO_COLOR`. `"untagged"`, the default, is the video Janim has always
+written: ffmpeg's RGB→YUV conversion (the BT.601 matrix) and no colour tags. A
+player takes untagged HD video for BT.709, so it shows other colours than the
+frames hold: pure green (0, 255, 0) as (0, 216, 0), the red (252, 98, 85) as
+(255, 112, 81). `"bt709"` converts with the BT.709 matrix and tags the file,
+and a player shows the frames' colours to a level or two. The frames are the
+same either way. The names are Janim.py's `VideoWriter(colorspace=…)`.
+"""
+function _video_colorspace(colorspace::Union{Nothing,AbstractString} = nothing)
+    if colorspace === nothing
+        colorspace = get(ENV, "JANIM_VIDEO_COLOR", "")
+        isempty(colorspace) && return "untagged"
+    end
+    colorspace in ("untagged", "bt709") || throw(ArgumentError(
+        "colorspace (or JANIM_VIDEO_COLOR) must be untagged or bt709, not $(repr(colorspace))"))
+    return String(colorspace)
+end
+
+"""
+    FramePipeline(gpu, target, path; fps, crf, preset, encoder_threads, transparent, colorspace)
 
 The mp4 pipeline: opens the encoder on `path` and streams `target` into it,
-one `enqueue!` per frame, a `close_pipeline!` at the end.
+one `enqueue!` per frame, a `close_pipeline!` at the end. `colorspace` is
+"untagged" or "bt709"; left as `nothing` it is read from `JANIM_VIDEO_COLOR`.
 """
 mutable struct FramePipeline
     gpu::GPU
@@ -158,7 +179,9 @@ end
 function FramePipeline(gpu::GPU, target::GPUTarget, path::String;
                        fps::Int = 60, crf::Int = 23, preset::String = "medium",
                        encoder_threads::Union{Nothing, Int} = nothing,
-                       transparent::Bool = false)
+                       transparent::Bool = false,
+                       colorspace::Union{Nothing,AbstractString} = nothing)
+    colorspace = _video_colorspace(colorspace)
     W, H = target.width, target.height
     bpr = padded_bytes_per_row(W)
     nbytes = bpr * H
@@ -174,7 +197,7 @@ function FramePipeline(gpu::GPU, target::GPUTarget, path::String;
     # the encoder (video_impl.jl): tight frames in, x264 out
     encoder = Base.invokelatest(_spawn_encoder, path, tight, W, H,
                                 free_tight, filled_tight, fps, crf, preset,
-                                encoder_threads, transparent)::Task
+                                encoder_threads, transparent, colorspace)::Task
     converter = _spawn_converter(bufs, tight, free, filled, free_tight, filled_tight,
                                  W, H, bpr, transparent)
     # A stage that dies must not leave its upstream neighbour waiting:
