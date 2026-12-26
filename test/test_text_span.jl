@@ -49,7 +49,7 @@ end
     line = TextMobject("stable orbit, stable  heart")
     @test length(line) == 23
     @test at(line, "stable orbit") == 1:11
-    @test at(line, "stable") == [1:6; 13:18] && at(line, "stable", 2) == 13:18
+    @test at(line, "stable") == [1:6; 13:18] && at(line, "stable", 2) == 13:18 && at(line, "stable", 1) == 1:6
     @test [get_keys(g) for g in span(line, "heart")] == [[string(c)] for c in "heart"]
     @test refuses(() -> span(line, " "), "draws no glyph")
     @test refuses(() -> span(line, "absent"), "not in the text")
@@ -117,8 +117,9 @@ end
     @test refuses(() -> span(formula, "fr"), "only inside commands")
     # the same glyph written twice and told apart by its place, or refused: never one for the other
     root = Tex(raw"\sqrt{a^2+b^2} = b"; via = :math)
-    asked = refusal(() -> span(root, "b^2"))
-    @test asked == "(no error)" || occursin("via = :latex", asked)
+    @test at(root, "b") == [6, 9] && at(root, "b", 1) == [6] && at(root, "b", 2) == [9]
+    # «ab» is written once here, and a^b draws the same run of glyphs
+    @test refuses(() -> span(Tex("ab + a^b"; via = :math), "ab"), "written 1 time(s)", "drawn 2", "via = :latex")
     @test refuses(() -> span(Tex("x + y"; via = :typst), "x"), "Typst")
 end
 
