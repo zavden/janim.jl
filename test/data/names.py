@@ -27,7 +27,8 @@ def row(kind, name, *values):
 
 def main():
     print("what\tof\tvalues")
-    for x in (-3.0, -1.0, -0.4, 0.0, 0.1, 0.29999, 0.3, 1.7, 2.0, 2.2, 2.5, 3.3, 6.999, 7.0, 8.0):
+    # at 0.109, 0.189 and 3.524 another order of the same operations gives another last bit
+    for x in (-3.0, -1.0, -0.4, 0.0, 0.1, 0.109, 0.189, 0.29999, 0.3, 1.7, 2.0, 2.2, 2.5, 3.3, 3.524, 6.999, 7.0, 8.0):
         row("interp", repr(x), np.interp(x, XS, YS))
     for keys in ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (7, 2, 0), (2026, 12, 26), (-1, 0, 0), (3, -2, 9), (123456789012, 5, 0)):
         row("hash01", " ".join(map(str, keys)), hash01(*keys))

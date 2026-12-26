@@ -102,7 +102,7 @@ end
     @test hash01(1) == hash01(1, 0) == hash01(1, 0, 0) && 0 <= hash01(5) < 1
     xs, ys = (-1.0, 0.0, 0.3, 2.0, 2.5, 7.0), (4.0, -1.0, 0.25, 0.25, 9.0, 1 / 3)
     questions = [(parse(Float64, x), parse(Float64, value)) for (x, value) in rows_of("interp")]
-    @test length(questions) == 15
+    @test length(questions) == 18
     @test all(((x, value),) -> interp(x, xs, ys) === value, questions)
     @test interp(first.(questions), collect(xs), collect(ys)) == last.(questions)
     @test interp(1, [0, 2], [Point3f(0, 0, 0), Point3f(4, 2, 0)]) ≈ [2, 1, 0]
@@ -180,6 +180,8 @@ end
     # a discontinuity: each side on its own piece
     broken = plot(ax, x -> x < 0 ? -1.0 : 1.0; discontinuities = [0.0])
     @test near(p2c(ax, i2gp(ax, -1, broken)), (-1, -1); atol = 1e-5) && near(p2c(ax, i2gp(ax, 1, broken)), (1, 1); atol = 1e-5)
+    @test near(p2c(ax, i2gp(ax, 0, broken)), (0, 1); atol = 1e-5)
+    @test_throws ArgumentError i2gp(ax, -0.01, broken)          # in the jump between them there is no graph
     # a plane answers as its axes
     plane = NumberPlane((-2, 2, 1), (-2, 2, 1))
     @test i2gp(plane, 1.5, x -> x / 2) == c2p(plane, 1.5, 0.75) && input_to_graph_point === i2gp
