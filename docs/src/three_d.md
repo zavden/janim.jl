@@ -57,6 +57,18 @@ parametrisation rather than estimated from neighbouring triangles, which is
 what keeps the shading clean on a coarse mesh. [`unit_normals`](@ref) exposes
 them.
 
+A mesh with no formula behind it, from a file or from an algorithm, is its
+vertices and its triangles (or one matrix of points, a sheet):
+
+```julia
+Surface(points, triangles; color = BLUE)        # triangles of 1-based indices
+Surface([Point3f(x, y, f(x, y)) for x in xs, y in ys])
+```
+
+And a surface may be moved vertex by vertex, by an updater that writes into
+`s.points`. Its light stays the one of the old shape until
+[`mesh_normals!`](@ref) works the normals out again from the triangles.
+
 ### Antialiasing
 
 Every frame renders at FOUR samples: the 4× resolve is the fill's own

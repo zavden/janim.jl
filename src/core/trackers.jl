@@ -217,6 +217,7 @@ function _draw_family(g::Group)
 end
 add!(g::Group, mobs::Mobject...) = _add_children!(g, mobs)
 remove!(g::Group, mobs::Mobject...) = _remove_children!(g, mobs)
+set_submobjects!(g::Group, mobs) = _set_children!(g, mobs)
 get_num_points(::Group) = 0
 has_points(::Group) = false
 

@@ -491,3 +491,128 @@ function CurvesAsSubmobjects(m::VMobject; kw...)
     end
     return g
 end
+
+# ═══════════════════════════════════════════════════════════════════════
+# What an outline encloses: polylines, area, inside or out
+# ═══════════════════════════════════════════════════════════════════════
+
+"""
+    flatten(m; tolerance = 1e-3) → Vector{Vector{Point3f}}
+
+`m`'s outline as straight segments: one polyline per subpath of its family,
+each within `tolerance` scene units of the curve (a pixel of a 1080p frame is
+0.0074).
+
+```julia
+loops = flatten(Tex(raw"\\&"; size = 4))              # an ampersand: its outline and its holes
+VGroup((Polyline(loop...) for loop in loops)...)
+```
+
+It is what an algorithm that knows nothing of Béziers asks for: a collision, a
+triangulation, a distance to an edge. A closed subpath comes back closed, its
+last point equal to the first; a curve collapsed onto a point adds nothing.
+"""
+function flatten(m::VMobject; tolerance::Real = 1e-3)
+    tolerance > 0 || throw(ArgumentError("flatten: tolerance must be positive, got $tolerance"))
+    lines = Vector{Point3f}[]
+    for mob in get_family(m)
+        mob isa VMobject || continue
+        for sub in get_subpaths(mob)
+            length(sub) >= 3 || continue
+            line = Point3f[sub[1]]
+            for k in 1:(length(sub)-1)÷2
+                a, h, b = (SVector{3,Float64}(sub[2k-2+j]) for j in 1:3)
+                # the farthest the curve gets from its chord; n equal pieces divide it by n²
+                bend = norm(a - 2h + b) / 4
+                a == b && bend == 0 && continue
+                n = max(1, ceil(Int, sqrt(bend / tolerance)))
+                for i in 1:n-1
+                    t = i / n
+                    push!(line, Point3f((1 - t)^2 * a + 2t * (1 - t) * h + t^2 * b))
+                end
+                push!(line, sub[2k+1])
+            end
+            push!(lines, line)
+        end
+    end
+    return lines
+end
+
+"""
+    signed_area(m) → Float64
+
+The area `m`'s path encloses, in square scene units, positive when the path
+turns counterclockwise and negative when it turns clockwise. Exact: Green's
+theorem over the quadratic pieces, nothing sampled.
+
+```julia
+signed_area(Circle(radius = 2))         # 4π to the accuracy of the drawn arcs
+abs(signed_area(Annulus()))             # the ring: a hole turns the other way, and subtracts
+```
+
+An open subpath is closed with a straight chord, as its fill is, and the areas
+of a family add up. It is planar, in xy. [`get_real_center_of_mass`](@ref) is
+the centroid of the same region.
+"""
+signed_area(m::VMobject) = _green_integrals(m)[1] / 2
+
+"""
+    winding_number(m, point) → Int
+
+How many times `m`'s path goes round `point`, counterclockwise positive. Not
+zero means INSIDE — it is the rule the fill paints by:
+
+```julia
+inside(m, p) = winding_number(m, p) != 0
+[p for p in candidates if inside(letter, p)]     # in the ink of an «O», not in its hole
+```
+
+Exact on the curves (it counts the pieces that cross the ray to the right of
+the point), with open subpaths closed by a chord as the fill closes them and
+the turns of a family added up. Planar, in xy.
+"""
+function winding_number(m::VMobject, point)
+    px, py = Float64(point[1]), Float64(point[2])
+    turns = 0
+    for mob in get_family(m)
+        mob isa VMobject || continue
+        for sub in get_subpaths(mob)
+            length(sub) >= 3 || continue
+            for k in 1:(length(sub)-1)÷2
+                turns += _ray_crossings(sub[2k-1], sub[2k], sub[2k+1], px, py)
+            end
+            q, p = sub[end], sub[1]
+            q == p || (turns += _ray_crossings(q, (q + p) / 2f0, p, px, py))
+        end
+    end
+    return turns
+end
+
+"""
+The signed crossings of one quadratic with the ray from (px, py) towards +x: up
++1, down −1. The curve is cut where it turns back in y, and each half counts the
+crossing of `y0 ≤ py < y1`, so a crossing at a shared end is counted once.
+"""
+function _ray_crossings(p0, p1, p2, px::Float64, py::Float64)
+    x0, x1, x2 = Float64(p0[1]), Float64(p1[1]), Float64(p2[1])
+    y0, y1, y2 = Float64(p0[2]), Float64(p1[2]), Float64(p2[2])
+    max(x0, x1, x2) <= px && return 0
+    a, b = y0 - 2y1 + y2, 2(y1 - y0)                # y(t) = y0 + b t + a t²
+    peak = a == 0 ? 0.0 : -b / 2a
+    halves = 0 < peak < 1 ? ((0.0, peak, y0, y0 + b * peak / 2), (peak, 1.0, y0 + b * peak / 2, y2)) :
+             ((0.0, 1.0, y0, y2),)
+    turns = 0
+    for (t0, t1, ya, yb) in halves
+        up = ya <= py < yb
+        up || yb <= py < ya || continue
+        # the root of y(t) = py on this half, by the formula that does not cancel
+        c = y0 - py
+        q = -(b + copysign(sqrt(max(b * b - 4a * c, 0.0)), b)) / 2
+        inside(t) = t0 - 1e-9 <= t <= t1 + 1e-9
+        t = a != 0 && inside(q / a) ? q / a : q != 0 ? c / q : t0
+        t = clamp(t, t0, t1)
+        x = (1 - t)^2 * x0 + 2t * (1 - t) * x1 + t^2 * x2
+        x > px && (turns += up ? 1 : -1)
+    end
+    return turns
+end

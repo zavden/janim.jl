@@ -257,6 +257,29 @@ moments are differences of similar-sized products and lose digits fast.
     return (ia, ix, iy)
 end
 
+"The Green integrals of `_green_segment` around the whole family, every subpath closed as the fill closes it."
+function _green_integrals(m::VMobject)
+    ia = ix = iy = 0.0
+    for mob in get_family(m)
+        mob isa VMobject || continue
+        for sub in get_subpaths(mob)
+            n = length(sub)
+            n >= 3 || continue
+            @inbounds for k in 1:(n-1)÷2
+                a, b, c = _green_segment(sub[2k-1], sub[2k], sub[2k+1])
+                ia += a; ix += b; iy += c
+            end
+            # Close it. A subpath that already closes has last == first and
+            # this contributes nothing, so there is no special case to get
+            # wrong — and an open one gets the chord the fill would draw.
+            q, p = sub[end], sub[1]
+            a, b, c = _green_segment(q, (q + p) / 2, p)
+            ia += a; ix += b; iy += c
+        end
+    end
+    return (ia, ix, iy)
+end
+
 """
     get_real_center_of_mass(m) → Point3f
 
@@ -300,25 +323,7 @@ itself out — has no centre of mass, and this throws `ArgumentError` rather
 than dividing by a number that is only accidentally not zero.
 """
 function get_real_center_of_mass(m::VMobject)
-    ia = ix = iy = 0.0
-    for mob in get_family(m)
-        mob isa VMobject || continue
-        for sub in get_subpaths(mob)
-            n = length(sub)
-            n >= 3 || continue
-            @inbounds for k in 1:(n-1)÷2
-                a, b, c = _green_segment(sub[2k-1], sub[2k], sub[2k+1])
-                ia += a; ix += b; iy += c
-            end
-            # Close it. A subpath that already closes has last == first and
-            # this contributes nothing, so there is no special case to get
-            # wrong — and an open one gets the chord the fill would draw.
-            q, p = sub[end], sub[1]
-            a, b, c = _green_segment(q, (q + p) / 2, p)
-            ia += a; ix += b; iy += c
-        end
-    end
-
+    ia, ix, iy = _green_integrals(m)
     area = ia / 2
     lo, mid, hi = get_bounding_box(m)
     span = Float64(hi[1] - lo[1]) + Float64(hi[2] - lo[2])

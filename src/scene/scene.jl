@@ -1184,6 +1184,17 @@ function animation_map(construct::Function; fps::Int = 30,
 end
 
 """
+    count_frames(construct; fps=30, resolution=(854,480)) → (frames, animations)
+
+How many frames a scene has, and how many numbered animations (`play!` and
+`wait!`): [`animation_map`](@ref) counted, simulated without drawing a frame.
+"""
+function count_frames(construct::Function; kw...)
+    starts, frames = animation_map(construct; kw...)
+    return frames, length(starts)
+end
+
+"""
     render_frame_motion(construct, t; n=8, shutter=0.5, fps=30, resolution, png=nothing)
 
 One frame with motion blur: `n` sub-exposures spread evenly over

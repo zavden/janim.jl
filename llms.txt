@@ -60,6 +60,7 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   play!/wait! map without presenting anything; pick meaningful frames to
   look at instead of guessing times. It opens a GPU context too (the same
   simulation with every frame's drawing skipped), for the same reason.
+  `count_frames(construct)` → (frames, animations), the same counted.
 - daemon: `julia --project=. -e 'using Janim; daemon()'` (port 7318), or
   `bin/janim daemon start`. One frame: `bin/janim frame scene.jl <K> out.png`
   (~17 ms warm, cached by (path, scene name, mtime, frame, fps, resolution,
@@ -99,6 +100,9 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   ConvexHull3D.
   Curves f(x,y)=0: ImplicitFunction(f; x_range, y_range, min_depth=5, max_quads=1500,
   use_smoothing=false) — one subpath per connected piece.
+  A mesh of your own: Surface(points, triangles) (1-based triples; normals, a
+  colour per vertex) or Surface(grid) (a matrix of points). After writing
+  s.points vertex by vertex, mesh_normals!(s), or the light stays the old one.
   Meshes: ThreeDModel("file.obj"; height=3) — a Group, one mesh per MTL material
   (map_Kd → textured, Kd → coloured), lit, depth-tested, centred.
 - Style: set_fill!(m; color, opacity), set_stroke!(m; color, width, opacity).
@@ -107,6 +111,15 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   fill: the legible-label halo, set_backstroke!(TextMobject("x"); width = 8),
   every glyph over every outline. copy, become!/restore! and match_style!
   carry it; set_stroke!(m; behind = false) puts it back on top.
+  Read back: get_fill_color, get_stroke_color (Vec4f, as get_color; hex by
+  color_to_hex), get_fill_opacity, get_stroke_opacity, get_stroke_width — the
+  first point's, and a text or a group answers with its first member that
+  draws.
+- Children: add!, remove!, set_submobjects!(g, list) (reorder),
+  replace_submobject!(g, i, m), insert_submobject!(g, i, m), counted from 1.
+  Never write into g.submobjects: the family and the parents would not know.
+  Points written by hand (m.points[i] = …) need note_changed_data!(m) after:
+  the picture is right without it, the bounding box is not.
 - Transforms: shift!, scale!, rotate!, move_to!, set_width!, flip!,
   apply_points_function!.
 - Relative layout (ALWAYS use this instead of hand-written coordinates):
@@ -290,6 +303,11 @@ a helper `f(x)` is indistinguishable from a scene by signature.
     over the quadratic Béziers, 3-node Gauss is exact to degree 5, no
     sampling), signed so HOLES subtract, planar in xy, and it throws
     ArgumentError on a shape with no area (a Line, an open arc).
+- What an outline encloses (Janim only, exact on the quadratics, planar):
+  signed_area(m) (counterclockwise positive, holes subtract),
+  winding_number(m, point) (not 0 = inside, the fill's rule: random points in
+  the ink of a letter), flatten(m; tolerance = 1e-3) (one polyline per
+  subpath, for a triangulation or a collision).
 - A point along a path: point_from_proportion(m, α) weighs each curve by its
   chord, quick_point_from_proportion(m, α) splits α equally between curves.
   Identical on a Line/Arc/Circle/regular polygon; 1.5 scene units apart at
@@ -311,6 +329,8 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   VectorizedPoint(p) is a one-point VMobject that measures 1e-6 (never a zero
   to divide by). line_intersection([a, b], [c, d]) takes GL's pairs.
   bezier(points)(t) evaluates over Point3f control points, not only numbers.
+- interp(x, xs, ys) is numpy's np.interp to the bit (numbers or points; flat
+  outside): an envelope is interp(t, (0, 0.4, 2, 2.6), (0, 1, 1, 0)).
 - Curves from a function: ParametricCurve(t -> (x, y, z); t_range=(t0,
   t1, step), discontinuities=[…], use_smoothing=true) — manimgl's sampling,
   t_max always appended, and a discontinuity CUTS the path instead of drawing
@@ -336,6 +356,17 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   NumberPlane), with get_unit_size and complex labels "-1", "0", "i",
   "2i"… (add_coordinate_labels!(plane) adds and returns them; "i" and "-i"
   keep GL 1.7's corner). include_numbers = true is the lighter text labels.
+  Ranges go first or by name (Axes(; x_range = (-3, 3, 1), y_range = …)).
+  include_tip = true ends an axis in an arrow head whose point is at x_max
+  (and drops the tick under it); off by default, as in GL.
+- On a graph: i2gp(ax, x, graph) (= input_to_graph_point) is the point of the
+  DRAWN curve above x (an x it does not reach is an ArgumentError);
+  get_riemann_rectangles(ax, graph; x_range, dx, input_sample_type = :left |
+  :right | :center, colors, negative_color = RED) are ManimGL's, the negative
+  ones hanging from the axis, rects["negative"] / rects["positive"] by sign;
+  get_v_line(ax, point) / get_h_line(ax, point) go to a point of the scene,
+  dashed (line_func = Line for a plain one); get_v_line(ax, x, y) takes
+  coordinates and is plain.
 - Style in one call: set_style!(m; fill_color, fill_opacity,
   stroke_color, stroke_opacity, stroke_width, shading, recurse=true) — what
   you do not name is not touched; fade!(m, 0.5) is set_opacity!(m, 0.5) under
@@ -747,6 +778,9 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 
 ## Hard rules
 
+- Randomness of a scene: hash01(k1, k2, k3) in [0, 1), a hash of its integer
+  arguments (which star, which coordinate, a seed), the same on every run and
+  machine and in Janim.py; Julia's rand changes between versions.
 - Determinism: no unseeded randomness and no wall-clock time in scenes;
   two renders of the same code produce byte-identical FRAMES (and the same
   mp4 with `encoder_threads = 1`, see above). No driver knob is involved:

@@ -242,6 +242,19 @@ the path API, [`set_points_as_corners!`](@ref),
 [`set_points_smoothly!`](@ref), [`add_subpath!`](@ref) and
 [`start_new_path!`](@ref).
 
+## Asking about an outline
+
+```julia
+flatten(m; tolerance = 1e-3)     # polylines, one per subpath: what a triangulation takes
+signed_area(m)                   # exact; positive counterclockwise, and holes subtract
+winding_number(m, point) != 0    # is the point inside? the rule the fill paints by
+```
+
+They answer for the drawn outline of `m` and everything in it, a formula's
+glyphs included: which random dots fall in the ink of a letter, where a ball
+hits a logo. [`get_real_center_of_mass`](@ref) is where the same region
+balances.
+
 ## Reference
 
 [The mobject reference](api_mobjects.md) has all of them with their full
