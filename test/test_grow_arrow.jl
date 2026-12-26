@@ -255,6 +255,27 @@ end
     end
 end
 
+@testset "along: with a time_span it waits, draws and holds" begin
+    # each arrow against the same animation without the span, at its own clock
+    late = (0.5, 1.6)
+    for build in (() -> Arrow(Point3f(-2, -2, 0), Point3f(2, -1.5, 0); buff = 0, path_arc = 4, thickness = 3.6),
+                  () -> CurvedDoubleArrow(S, E; angle = 1.4))
+        ours, reference = build(), build()
+        final = points_of(ours)
+        frames = Vector{Point3f}[]
+        tl = Timeline(; fps = 30, sink = (_, _) -> push!(frames, points_of(ours)))
+        play!(tl, along(ours; time_span = late), FadeIn(Dot()); run_time = 2)
+        b = begun(along(reference))
+        clock(k) = clamp(((k - 0.5) / 30 - late[1]) / (late[2] - late[1]), 0, 1)       # a frame is its middle
+        pose(α) = (Janim.interpolate!(b, α); points_of(reference))
+        @test length(frames) == 60
+        @test all(k -> gap(frames[k], pose(clock(k))) < 1e-5, 1:60)
+        @test frames[14] == frames[1] && frames[60] == final          # still before it, itself after
+        wait!(tl, 0.1)
+        @test frames[end] == final
+    end
+end
+
 @testset "along: it draws with the mobject's own style" begin
     arrow = Arrow(S, E; path_arc = 1, fill_color = RED, fill_opacity = 0.5)
     a = begun(along(arrow; rate_func = linear, point_color = BLUE))
