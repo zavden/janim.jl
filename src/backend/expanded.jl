@@ -216,7 +216,38 @@ function _vectors_past_zero_segments!(v_in, v_out, pts, original, ends)
 end
 
 """
+    _unstick_end_handles!(point, points)
+
+A curve whose handle sits on its END anchor (p1 == p2 != p0) is the straight
+segment p0 → p2, but its tangent at t = 1, `2(p2 − p1)`, is zero, or a few ulps
+of Float32 rounding pointing anywhere: `stroke.wgsl` normalises it, and the
+curve's last polyline segment (all of a straight curve) is dropped as NaN or
+drawn as a twisted wedge. In the stroke's copy of the triples (`point`,
+expanded from `points`) such a curve takes the chord's midpoint as its handle,
+the way `add_line_to!` builds the same segment. The fill's triangle of such a
+curve has no area either way, and every other curve keeps its bits.
+
+A handle on the START anchor is not this: it separates two subpaths, and stays.
+So does a curve whose chord is under 256 ulps of its coordinates or under 1e-7
+units: that is what rounding leaves of a side of zero length (the vertical
+sides of a capsule), and it has no direction to speak of. Janim.py's
+`unstick_end_handles` is the same rule.
+"""
+function _unstick_end_handles!(point::Vector{Point3f}, points::Vector{Point3f})
+    for k in 1:(length(points)-1)÷2
+        p0, p1, p2 = points[2k-1], points[2k], points[2k+1]
+        (p1 == p2 && p1 != p0) || continue
+        scale = max(maximum(abs, p0), maximum(abs, p2))
+        maximum(abs, p2 - p0) >= max(256 * eps(scale), 1f-7) || continue
+        point[3k-1] = (p0 + p2) / 2f0
+    end
+    return point
+end
+
+"""
 Per-vertex data expanded into triples (0,1,2, 2,3,4, …) — get_outer_vert_indices.
+A stroked member's curves whose handle sits on their end anchor get the chord's
+midpoint as their handle (`_unstick_end_handles!`).
 With `grad` (an ACTIVE FillGradient) it also expands the per-point gradient uv
 plus the uv of each subpath's fan base — the base is points[s], so its uv is
 uv[s]: pure data plumbing, nothing is evaluated at render time.
@@ -246,8 +277,10 @@ function expanded_data(m::VMobject; grad::Union{Nothing,FillGradient} = nothing)
     end
     ovi = [2k - 2 + j for k in 1:nc for j in 0:2]   # 0-based
     ex = (i -> i + 1).(ovi)                          # 1-based
+    point = m.points[ex]
+    _has_stroke(m.stroke_width, m.stroke_rgba) && _unstick_end_handles!(point, m.points)
     (
-        point = m.points[ex],
+        point = point,
         stroke_rgba = m.stroke_rgba[ex],
         stroke_width = m.stroke_width[ex],
         joint_angle = joints[ex],
