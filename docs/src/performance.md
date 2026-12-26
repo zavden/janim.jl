@@ -45,13 +45,21 @@ for; see [the CLI](cli.md).
 
 ## Start-up
 
-A fresh process doing `using Janim`, building a `Tex` and rendering a frame
-measures **1.35 s** on this machine.
+A new process that loads Janim and draws one frame of a scene with a formula, a
+line of text and a circle takes **3.3 s** on this machine: 1.5 loading the
+packages, the rest compiling what only that scene has and drawing. Its second
+frame takes 0.05.
 
-The first render pays no JIT bill on top of that: the geometry core, the
-animation life cycle and the first formula are exercised at precompile time,
-and the draw path is precompiled BY SIGNATURE — which asks for code without
-CALLING it, so no display is needed on the build machine.
+What scenes have in common is compiled when the package is installed: the
+geometry core, the first formula and the first text, the animations most scenes
+open with, and the draw path, this one BY SIGNATURE, which asks for code without
+CALLING it, so no display is needed on the build machine. A shape is a type of
+its own (`VMobject{:Circle}`), so a method that takes any shape would be compiled
+again for each one, and one that takes the animations of a `play!` for each set
+of them. The engine's that run once per animation say `@nospecialize` and are
+compiled once; those that run per frame come compiled for its shapes. A long
+`construct` is what is left: Julia compiles it whole, once per process.
+`julia --trace-compile=stderr` lists what a run compiles.
 
 The way not to pay any of it is the daemon: the CLI is pure bash and
 `/dev/tcp`, so a warm frame is about 17 ms.
@@ -74,6 +82,14 @@ Measured speed-up where it does apply: 2.1× with 4 encoders.
 - **A particle cloud is one draw call.** [`DotCloud`](@ref) holds many points
   in one mobject, which is how a million particles stay tractable; a million
   individual `Dot`s would not.
+- **A shape that moves is cheap; a shape on stage is what counts.** A frame
+  sends the GPU only the shapes that changed since the last one, all of them
+  together: about 1 µs for a square. A 720p frame with 1 000 turning squares
+  takes 7 ms on the integrated GPU of a Ryzen 5 5600G, with 3 000 it takes 20,
+  in a group or loose, and with those 3 000 still, 16: that is the draws, two
+  or three per shape. From some 500 shapes that change at once the work is shared
+  among Julia's threads (`julia -t 4`); the frames are the same with any
+  number of them.
 - **The bounding box is cached** with a dirty flag, and shift/scale/stretch
   update it in place rather than invalidating it. `rotate!` does invalidate it.
 - **`get_family` is cached** and invalidated upwards through the parents.

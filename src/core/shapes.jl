@@ -27,7 +27,7 @@ Index it like a list (`g[1]`, `g[end]`, `g[2:3]`) or by key (`g["label"]`, see
 [`ImageMobject`](@ref), a [`Surface`](@ref)) use [`Group`](@ref).
 """
 const VGroup = VMobject{:VGroup}
-function (::Type{VGroup})(mobs::Mobject...; kw...)
+Base.@nospecializeinfer function (::Type{VGroup})(@nospecialize(mobs::Mobject...); kw...)
     g = vmob(:VGroup; kw...)
     isempty(mobs) || add!(g, mobs...)
     return g

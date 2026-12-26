@@ -308,7 +308,7 @@ function _resample(points::Vector{SVector{3,Float64}}, n::Int)
     anchors = points[1:2:end]
     length(anchors) >= 2 || return fill(isempty(anchors) ? zero(SVector{3,Float64}) : anchors[1], n)
     lengths = [norm(anchors[i + 1] - anchors[i]) for i in 1:length(anchors)-1]
-    total = sum(lengths)
+    total = ordered_sum(lengths)          # the same on every CPU
     total > 0 || return fill(anchors[1], n)
     cumulative = vcat(0.0, cumsum(lengths))
     out = Vector{SVector{3,Float64}}(undef, n)

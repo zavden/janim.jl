@@ -62,6 +62,163 @@ function Surface(uv_func::Function;
                Mobject[], Mobject[], Updater[], false, 0.0)
 end
 
+"""
+    Surface(points, triangles; normals = nothing, color = GREY_C, opacity = 1.0,
+            shading = (0.3, 0.2, 0.4), depth_test = true)
+    Surface(grid; normals = nothing, color, opacity, shading, depth_test)
+
+A mesh from its own vertices, without a function to sample: `triangles` names
+three of the `points` each, counting from 1, as a [`Polyhedron`](@ref)'s faces.
+
+```julia
+tent = Surface([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0), (0, 0, 1)],
+               [(1, 2, 5), (2, 3, 5), (3, 4, 5), (4, 1, 5)]; color = BLUE)
+```
+
+With one matrix of points it is a sheet, `grid[i, j]` the vertex at row `i` of
+u and column `j` of v, as `resolution = size(grid)` would have sampled it.
+
+The corners of a triangle go counterclockwise seen from outside. Without
+`normals` (one direction per vertex) they are worked out from the triangles
+([`mesh_normals!`](@ref)); vertices that are to look creased, as a cube's, are
+written once per face. `color` may be a vector with a colour per vertex.
+"""
+function Surface(points, triangles; normals = nothing, color = GREY_C, opacity::Real = 1.0,
+                 shading = (0.3, 0.2, 0.4), depth_test::Bool = true)
+    pts = _own_points(points)
+    indices = Int32[]
+    for (k, corners) in enumerate(triangles)
+        length(corners) == 3 || throw(ArgumentError(
+            "triangle $k names $(length(corners)) vertices and needs 3"))
+        for i in corners
+            1 <= i <= length(pts) || throw(ArgumentError(
+                "triangle $k refers to vertex $i and there are $(length(pts)) — the indices are 1-based"))
+            push!(indices, i - 1)
+        end
+    end
+    return _surface_of(pts, indices, (length(pts), 1), normals, color, opacity, shading, depth_test)
+end
+
+function Surface(grid::AbstractMatrix; normals = nothing, color = GREY_C, opacity::Real = 1.0,
+                 shading = (0.3, 0.2, 0.4), depth_test::Bool = true)
+    eltype(grid) <: Real && throw(ArgumentError(
+        "Surface(grid) takes a matrix of POINTS, [Point3f(x, y, f(x, y)) for x in xs, y in ys]; " *
+        "a matrix of numbers is not one"))
+    nu, nv = size(grid)
+    # u-outer, v-inner, the order Surface samples in
+    row_by_row(a) = a isa AbstractMatrix ? vec(permutedims(a)) : a
+    return _surface_of(_own_points(row_by_row(grid)), _triangle_indices(nu, nv), (nu, nv),
+                       row_by_row(normals), row_by_row(color), opacity, shading, depth_test)
+end
+
+"A fresh `Vector{Point3f}` of what `_point_rows` reads."
+_own_points(points) = Point3f[_point3(p) for p in _point_rows(points)]
+
+function _surface_of(pts, indices, resolution, normals, color, opacity, shading, depth_test)
+    n = length(pts)
+    one_each(list, what) = length(list) == n || throw(ArgumentError(
+        "Surface: $(length(list)) $what for $n vertices — one each"))
+    rgba = if _is_color_list(color)
+        one_each(color, "colours")
+        Vec4f[_rgba(c, opacity) for c in color]
+    else
+        fill(_rgba(color, opacity), n)
+    end
+    s = Surface(pts, copy(pts), rgba, resolution, indices, NTuple{3,Float32}(Float32.(shading)),
+                depth_test, false, Mobject[], Mobject[], Updater[], false, 0.0)
+    normals === nothing && return mesh_normals!(s)
+    directions = _point_rows(normals)
+    one_each(directions, "normals")
+    for (i, d) in enumerate(directions)
+        s.d_normal_points[i] = _nudged(pts[i], SVector{3,Float64}(_point3(d)))
+    end
+    return s
+end
+
+const _NORMAL_NUDGE = 1e-3                          # `normal_nudge` of the sampled Surface
+
+"The vertex a step along its normal: what the shader reads the normal back from. A vector of no length points OUT."
+function _nudged(p::Point3f, n::SVector{3,Float64})
+    len = norm(n)
+    return Point3f(SVector{3,Float64}(p) + _NORMAL_NUDGE * (len > 0 ? n / len : SVector(0.0, 0.0, 1.0)))
+end
+
+"""
+    mesh_normals!(s) → s
+
+Work out the normals of a mesh again from where its vertices are NOW: a surface
+moved vertex by vertex keeps the light of the shape it was sampled in until its
+normals are.
+
+```julia
+add_updater!(sheet, (s, dt) -> begin
+    clock[] += dt
+    for i in eachindex(s.points)
+        x, y, _ = rest[i]
+        s.points[i] = Point3f(x, y, 0.3 * sin(3x - 4clock[]))
+    end
+    mesh_normals!(s)
+end)
+```
+
+Each vertex takes the mean of its triangles' normals, weighted by their areas.
+On a sampled surface the seam where a side meets the opposite one (a
+[`Torus`](@ref), a [`Cylinder`](@ref)) and a side gathered into one point (the
+poles of a [`Sphere`](@ref)) are shaded as the smooth surface they are. The
+vertices of a mesh given by triangles are smoothed where they are shared, and
+only there. `shift!`, `rotate!` and `scale!` carry the normals along and need
+none of this. A [`TexturedSurface`](@ref) takes it too.
+"""
+mesh_normals!(s::Surface) =
+    (_mesh_normals!(s.d_normal_points, s.points, s.indices, s.resolution); s)
+
+function _mesh_normals!(d_normal_points, points, indices, resolution)
+    normals = fill(SVector(0.0, 0.0, 0.0), length(points))
+    @inbounds for t in 1:3:length(indices)-2
+        i, j, k = indices[t] + 1, indices[t+1] + 1, indices[t+2] + 1
+        a = SVector{3,Float64}(points[i])
+        # its length is twice the triangle's area: the weight
+        n = cross(SVector{3,Float64}(points[j]) - a, SVector{3,Float64}(points[k]) - a)
+        normals[i] += n
+        normals[j] += n
+        normals[k] += n
+    end
+    nu, nv = resolution
+    nu * nv == length(points) && nu > 1 && nv > 1 && _join_grid_normals!(normals, points, nu, nv)
+    @inbounds for i in eachindex(points)
+        d_normal_points[i] = _nudged(points[i], normals[i])
+    end
+    return d_normal_points
+end
+
+"""
+A sampled grid repeats vertices: a closed direction has its first line again as
+its last, and a side can be one point many times over (a pole). Each copy only
+met the triangles on its own side; here the copies share what they met.
+"""
+function _join_grid_normals!(normals, points, nu, nv)
+    low = reduce((p, q) -> min.(p, q), points)
+    high = reduce((p, q) -> max.(p, q), points)
+    near = 1f-5 * maximum(high - low)
+    same(i, j) = maximum(abs, points[i] - points[j]) <= near
+    row(i) = (i-1)*nv+1:i*nv                         # u = i, every v
+    column(j) = j:nv:(nu-1)*nv+j                     # v = j, every u
+    sides = ((row(1), row(nu)), (column(1), column(nv)))
+    # the poles first: a seam that ends in one then adds equals
+    for pair in sides, line in pair
+        all(i -> same(i, line[1]), line) || continue
+        total = foldl(+, (normals[i] for i in line))
+        foreach(i -> normals[i] = total, line)
+    end
+    for (one, opposite) in sides
+        all(((i, j),) -> same(i, j), zip(one, opposite)) || continue
+        for (i, j) in zip(one, opposite)
+            normals[i] = normals[j] = normals[i] + normals[j]
+        end
+    end
+    return normals
+end
+
 "The index mesh of surface.py:149 (two triangles per cell, 0-based)."
 function _triangle_indices(nu::Int, nv::Int)
     (nu == 0 || nv == 0) && return Int32[]
@@ -886,7 +1043,8 @@ get_points(s::Surface) = s.points
 Replace the vertices, same count. Each normal point moves with its vertex
 (exact for a translation, a fair approximation for anything else). A
 different count needs a new `Surface(f; resolution = …)`: the mesh and the
-normals come from the sampling.
+normals come from the sampling. [`mesh_normals!`](@ref) works the normals out
+again from the new vertices.
 """
 function set_points!(s::Surface, pts)
     pts = _point_rows(pts)            # rows of (x, y, z), as every point entry

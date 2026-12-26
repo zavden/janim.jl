@@ -29,6 +29,28 @@ Base.@kwdef mutable struct AnimBase
     # that mobject (the top plain layer for a point). `nothing` for an
     # animation that builds nothing of its own.
     drawn_with::Any = nothing
+    # GL's `time_span`: the (start, stop) of the motion in seconds of the
+    # animation's own clock, still before and after it. `nothing` is the whole
+    # run. `sub_alpha` maps the clock, and a group maps its own.
+    time_span::Union{Nothing,NTuple{2,Float64}} = nothing
+
+    AnimBase(mobject, run_time, rate_func, lag_ratio, remover, starting_mobject,
+             final_alpha, families, drawn_with, time_span) =
+        new(mobject, run_time, rate_func, lag_ratio, remover, starting_mobject,
+            final_alpha, families, drawn_with, _checked_time_span(time_span))
+end
+
+"A `time_span` as two Float64 seconds; an `ArgumentError` when it is not one."
+_checked_time_span(::Nothing) = nothing
+function _checked_time_span(span)
+    length(span) == 2 || throw(ArgumentError(
+        "time_span is (start, stop), two times in seconds, got $span"))
+    start, stop = Float64(first(span)), Float64(last(span))
+    isfinite(start) && isfinite(stop) || throw(ArgumentError(
+        "time_span must hold two finite times, got $span"))
+    0 <= start < stop || throw(ArgumentError(
+        "time_span must have a nonnegative start and a later stop, got $span"))
+    return (start, stop)
 end
 
 """
@@ -51,9 +73,19 @@ every constructor:
 | `run_time` | how many seconds (`play!` can override it) |
 | `rate_func` | how α moves inside that time — see [`smooth`](@ref) |
 | `lag_ratio` | delay between one child and the next, as a fraction |
+| `time_span` | `(start, stop)` in seconds: the animation keeps still until `start`, does its whole motion by `stop` and holds the end. It lasts `max(run_time, stop)`, so a span past `run_time` lengthens it. ManimGL's |
 | `remover` | take the mobject off stage when it finishes |
 | `final_alpha` | where [`finish!`](@ref) lands: `1.0` on the target, `0.0` back at the start — a [`FadeOut`](@ref) hands the mobject back intact and the remover hides it (ManimGL's `final_alpha_value`) |
 | `drawn_with` | for an animation that builds mobjects of its own (an outline, lines, copies): the mobject they decorate, or a point; under a composition `play!` draws them in that mobject's layer (see [`use_composition!`](@ref)) |
+
+`time_span` is what places several animations of one `play!` by the second:
+
+```julia
+play!(scene, FadeIn(a), FadeIn(b; time_span = (1, 1.5)), Write(c; time_span = (1.5, 3)))
+```
+
+On an [`AnimationGroup`](@ref), a [`LaggedStart`](@ref) or a
+[`Succession`](@ref) the span is the group's: all of it runs in those seconds.
 
 A fourth call closes the cycle on stage: `play!` follows `finish!` with
 [`clean_up!`](@ref)`(a, stage)`, where removers leave and the Transform
@@ -70,6 +102,10 @@ most cases without a new type. When it does not, a struct with a `base::AnimBase
 plus ONE method, [`interpolate_submobject`](@ref), is a complete animation:
 the generic `begin!` photographs the family and the generic `interpolate!`
 hands each member its [`sub_alpha`](@ref) (ManimGL's `Animation` base class).
+If you do write your own `interpolate!`, take the α from
+`sub_alpha(a, α, i, n)` (`sub_alpha(a, α, 1, 1)` for the mobject as a whole):
+that is where `rate_func` and `time_span` are applied, and an `interpolate!`
+that calls `a.base.rate_func` itself knows nothing of the `time_span`.
 """
 abstract type Animation end
 
@@ -78,9 +114,35 @@ abstract type Animation end
 
 How many seconds the animation asks for. [`play!`](@ref) can override it, and
 composed animations compute theirs from their children — an
-[`AnimationGroup`](@ref) is as long as its longest member finishing last.
+[`AnimationGroup`](@ref) is as long as its longest member finishing last. A
+`time_span` that ends after `run_time` makes it last until then.
 """
-get_run_time(a::Animation) = a.base.run_time
+get_run_time(a::Animation) = _run_time(a.base)
+_run_time(b::AnimBase) = b.time_span === nothing ? b.run_time : max(b.run_time, b.time_span[2])
+
+"""
+    _time_spanned_alpha(base, α) → α
+
+The global progress `α` on the clock of the `time_span` (GL's
+`time_spanned_alpha`): with `(start, stop)` it is 0 until `start` seconds and
+1 from `stop` on. `α` itself without one.
+"""
+function _time_spanned_alpha(b::AnimBase, alpha::Real)
+    b.time_span === nothing && return alpha
+    start, stop = b.time_span
+    return clamp(alpha * _run_time(b) - start, 0, stop - start) / (stop - start)
+end
+
+"""
+The α [`finish!`](@ref) interpolates to: `final_alpha` INSIDE the `time_span`.
+The two ends are the same α with or without one; the 0.5 a `VFadeInThenOut`
+lands on (the top of `there_and_back`) is the middle of the span, not of the run.
+"""
+function _closing_alpha(b::AnimBase)
+    (b.time_span === nothing || !(0 < b.final_alpha < 1)) && return b.final_alpha
+    start, stop = b.time_span
+    return (start + b.final_alpha * (stop - start)) / _run_time(b)
+end
 
 """
     is_remover(a) → Bool
@@ -117,27 +179,31 @@ end
 The α family member `i` of `n` sees at global progress `α`: `lag_ratio`
 staggers the members — member `i` starts when `α·((n − 1)·lag_ratio + 1)`
 passes `(i − 1)·lag_ratio` — and the `rate_func` is applied INSIDE, per
-member (animation.py:168 `get_sub_alpha`). This is what every animation
+member (animation.py:168 `get_sub_alpha`). The `time_span` is applied first:
+the lag spreads the members inside it. This is what every animation
 here calls in its `interpolate!`, and what an animation of your own gets
-for free through [`interpolate_submobject`](@ref). Identical to ManimGL's
-`get_sub_alpha`.
+for free through [`interpolate_submobject`](@ref). ManimGL's `get_sub_alpha`
+after its `time_spanned_alpha`.
 """
 function sub_alpha(b::AnimBase, alpha::Real, i::Int, n::Int)
     total = (n - 1) * b.lag_ratio + 1
-    raw = clamp(alpha * total - (i - 1) * b.lag_ratio, 0, 1)
+    raw = clamp(_time_spanned_alpha(b, alpha) * total - (i - 1) * b.lag_ratio, 0, 1)
     return b.rate_func(raw)
 end
 sub_alpha(a::Animation, alpha::Real, i::Int, n::Int) = sub_alpha(a.base, alpha, i, n)
 const _sub_alpha = sub_alpha           # internal alias
 
 "Paired families, checked for compatible trees (as ManimGL demands)."
-function _families(mobs::Mobject...)
-    fams = map(get_family, mobs)
+function _families(@nospecialize(mobs::Mobject...))
+    fams = Vector{Mobject}[get_family(m) for m in mobs]
     n = length(fams[1])
     all(f -> length(f) == n, fams) || throw(ArgumentError(
         "the families do not match ($(join(length.(fams), " vs ")) members) — " *
         "both mobjects must have the same tree of children"))
-    return [Tuple(f[i] for f in fams) for i in 1:n]
+    # typed: left to itself the list is of tuples of these very shapes, a type
+    # per combination to compile
+    length(fams) == 2 && return NTuple{2,Mobject}[(fams[1][i], fams[2][i]) for i in 1:n]
+    return NTuple{3,Mobject}[(fams[1][i], fams[2][i], fams[3][i]) for i in 1:n]
 end
 
 """
@@ -319,9 +385,10 @@ target's value and glyphs, glyph for glyph. A rate function that ends
 elsewhere (`there_and_back`) keeps the interpolated end.
 """
 function finish!(t::Transform)
-    interpolate!(t, t.base.final_alpha)
+    last_alpha = _closing_alpha(t.base)
+    interpolate!(t, last_alpha)
     n = length(t.pairs)
-    if t.end_state !== nothing && all(i -> _sub_alpha(t.base, t.base.final_alpha, i, n) == 1, 1:n)
+    if t.end_state !== nothing && all(i -> _sub_alpha(t.base, last_alpha, i, n) == 1, 1:n)
         _end_transform_on!(t.base.mobject, t.end_state)
     end
     return t
@@ -344,7 +411,7 @@ closed form lands ~1e-7 off its own endpoints, whereas `interpolate!` copies
 the ends literally precisely so animations END on their targets. A curved path
 must not give that up.
 """
-function _apply_path_arc!(sub, from, to, alpha::Real, arc::Real, axis::Point3f)
+function _apply_path_arc!(@nospecialize(sub), @nospecialize(from), @nospecialize(to), alpha::Real, arc::Real, axis::Point3f)
     abs(arc) < _STRAIGHT_PATH_THRESHOLD && return
     (alpha == 0 || alpha == 1) && return
     (sub isa VMobject && from isa VMobject && to isa VMobject) || return
@@ -519,7 +586,7 @@ end
 # mobject is on its way OUT of the scene anyway, we hand it back intact — the
 # last drawn frame is unaffected (finish! runs after it).
 function finish!(c::ShowCreation)
-    interpolate!(c, c.base.final_alpha)
+    interpolate!(c, _closing_alpha(c.base))
     is_remover(c) && c.base.starting_mobject !== nothing &&
         become!(c.base.mobject, c.base.starting_mobject)
     return c
@@ -603,7 +670,9 @@ end
 
 start[k+1] = interpolate(start[k], end[k], lag_ratio):
 lag 0 = all at once · lag 1 = one after another (Succession) · small lag = a
-cascade (LaggedStart). run_time=-1 → the end of the last one.
+cascade (LaggedStart). run_time=-1 → the end of the last one. With
+`time_span = (start, stop)` the whole group runs between those two seconds, as
+in ManimGL; each member's own `time_span` counts on the member's clock.
 
 **Never put two animations over the SAME mobject in one of these**, however
 tempting the `lag_ratio = 1` shortcut looks. Every child is begun at once —
@@ -618,8 +687,8 @@ size, rate windows, remover-ness — stayed correct. `TransformMatchingTex`
 composes over copies and `TypeWithCursor` over two different mobjects, which
 is why they are safe.
 """
-function AnimationGroup(anims::Animation...; lag_ratio::Real = 0.0,
-                        run_time::Real = -1.0, kw...)
+Base.@nospecializeinfer function AnimationGroup(@nospecialize(anims::Animation...); lag_ratio::Real = 0.0,
+                                                run_time::Real = -1.0, kw...)
     awt = Tuple{Animation,Float64,Float64}[]
     t = 0.0
     for a in anims
@@ -631,7 +700,7 @@ function AnimationGroup(anims::Animation...; lag_ratio::Real = 0.0,
     rt = run_time < 0 ? met : Float64(run_time)
     # VGroup only when every member is vector geometry; a group that has to
     # hold a ValueTracker or a CameraFrame needs the heterogeneous Group.
-    mobs = [mobject_of(a) for a in anims]
+    mobs = Mobject[mobject_of(a) for a in anims]
     group = all(m -> m isa VMobject, mobs) ? VGroup(mobs...) : Group(mobs...)
     AnimationGroup(AnimBase(; mobject = group, run_time = rt,
                             lag_ratio = Float64(lag_ratio), kw...),
@@ -743,7 +812,7 @@ function _turn_to!(s::Succession, i::Int)
 end
 
 function interpolate!(s::Succession, alpha::Real)
-    idx0, sub = integer_interpolate(0, length(s.animations), alpha)
+    idx0, sub = integer_interpolate(0, length(s.animations), _time_spanned_alpha(s.base, alpha))
     _turn_to!(s, idx0 + 1)
     interpolate!(s.animations[idx0 + 1], sub)
     return s
@@ -788,7 +857,7 @@ Put on `stage` the mobjects of `anim`'s leaves that it does not hold yet
 ([`_leaf_animations`](@ref), through ManimGL's guard `_add_animated!`). `play!`
 calls it for the animation it plays, and a `Succession` for each later turn.
 """
-_stage_animated!(stage, anim::Animation) =
+_stage_animated!(stage, @nospecialize(anim::Animation)) =
     _add_animated!(stage, (mobject_of(leaf) for leaf in _leaf_animations(anim)))
 
 """
@@ -810,7 +879,7 @@ itself: the leaves' mobjects of an animation whose `drawn_with` is set, with
 that anchor. Of a `Succession` only the first turn is looked at, as
 `_leaf_animations` does: each later turn shows its own when it begins.
 """
-function _companions(anim::Animation)
+function _companions(@nospecialize(anim::Animation))
     found = Tuple{Mobject,Any}[]
     known = IdDict{Mobject,Nothing}()
     pending = Animation[anim]
@@ -861,7 +930,7 @@ end
 
 "Spread global time: sub_α = clip((t − start)/duration, 0, 1)."
 function interpolate!(g::AnimationGroup, alpha::Real)
-    t = alpha * g.max_end_time
+    t = _time_spanned_alpha(g.base, alpha) * g.max_end_time
     for (a, from, to) in g.anims_with_timings
         dur = to - from
         interpolate!(a, dur == 0 ? 0.0 : clamp((t - from) / dur, 0, 1))
@@ -881,7 +950,7 @@ mobject usable. The stage's own clean-up is the fourth act,
 [`clean_up!`](@ref).
 """
 function finish!(a::Animation)
-    interpolate!(a, a.base.final_alpha)
+    interpolate!(a, _closing_alpha(a.base))
     return a
 end
 finish!(g::AnimationGroup) = (interpolate!(g, 1.0); foreach(finish!, g.animations); g)

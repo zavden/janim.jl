@@ -49,9 +49,10 @@ function _add_glyph!(m::VMobject, font::FTFont, glyph_id::Integer, trans::F) whe
     for c in 1:o.n_contours
         last_i = Int(ends[c]) + 1
         n = last_i - first_i + 1
-        pnt(k) = trans(pts[first_i-1+mod1(k, n)].x / upem,
-                       pts[first_i-1+mod1(k, n)].y / upem)
-        tg(k) = Int(tags[first_i-1+mod1(k, n)]) & 3
+        before = first_i - 1                           # what the closures see of `first_i`, unboxed
+        pnt(k) = trans(pts[before+mod1(k, n)].x / upem,
+                       pts[before+mod1(k, n)].y / upem)
+        tg(k) = Int(tags[before+mod1(k, n)]) & 3
 
         k0 = findfirst(k -> tg(k) & 1 == 1, 1:n)
         start = k0 === nothing ? (pnt(1) + pnt(2)) / 2 : pnt(k0)
@@ -432,6 +433,8 @@ function (::Type{Tex})(formulas::AbstractString...; via::Symbol = TEX_VIA[],
         end
         _record_char_runs!(m)          # AFTER isolate, which wins
     end
+    m.typeset = _Typeset(formula, via, patterns, t2c_keys,
+                         (body, color) -> _latex_source(body; color), length(m.submobjects))
     _apply_t2c!(m, t2c)
     center && move_to!(m, ORIGIN)
     return m
@@ -1217,9 +1220,11 @@ function _latex_mobject(tagsym::Symbol, body::AbstractString, math::Bool,
                    stroke_color = st.color, stroke_opacity = st.opacity,
                    stroke_width = st.width, ex...)
     t2c_keys = String[String(k) for k in _t2c_keys(t2c)]
+    tpl = copy(template)           # `span` compiles again: with the template as it is NOW
+    document = (b, c) -> tex_source(tpl, b; math, color = c, alignment)
     _tex_latex_labelled!(m, glyph, String(body),
-                         Float64(size) * _tpl_cal(template, math), isolate, t2c_keys,
-                         (b, c) -> tex_source(template, b; math, color = c, alignment))
+                         Float64(size) * _tpl_cal(template, math), isolate, t2c_keys, document)
+    m.typeset = _Typeset(String(body), :latex, isolate, t2c_keys, document, length(m.submobjects))
     _apply_t2c!(m, t2c)
     center && move_to!(m, ORIGIN)
     return m
@@ -1482,8 +1487,178 @@ function (::Type{TextMobject})(s::AbstractString; font::String = "DejaVu Sans",
     end
     isempty(m.submobjects) && throw(ArgumentError("«$s» produced no geometry"))
     _record_char_runs!(m)                  # one part per occurrence
+    m.typeset = _Typeset(String(s), :text, String[], String[], nothing, length(m.submobjects))
     # center=false keeps the natural metrics (baseline at y=0, pen from x=0) —
     # the SVG importer anchors by them; the default recenters
     center && move_to!(m, ORIGIN)
     return m
+end
+
+# ── span: the glyphs of a piece of the text, as drawn ──────────────────
+#
+# `isolate` and `t2c` brace the piece BEFORE the compile, which can change the
+# spacing and break a ligature, and a glyph is not a character: spaces draw
+# nothing, and LaTeX sets ff, fi, fl, ffi, ffl, -- and --- as one glyph each.
+# `span` asks afterwards. A TextMobject keeps one child per visible character
+# and is walked beside its string; a formula through LaTeX is compiled once
+# more with the piece marked in colour (the labelled compile of `isolate`), and
+# the twin must draw the same glyphs in the same order; `:math` names every
+# glyph by its character, so an occurrence is a run of them.
+
+"""
+    span(m, text) → VGroup
+    span(m, text, k) → VGroup
+
+The glyphs drawn for `text`, a piece of the string of a [`Tex`](@ref), an
+[`LTex`](@ref), an [`LMathTex`](@ref) or a [`TextMobject`](@ref), as one group
+of `m`'s own children:
+
+```julia
+line = LTex(raw"\\textit{necessary} and \\textit{sufficient}")
+set_color!(span(line, "sufficient"); color = YELLOW)
+play!(scene, Indicate(span(line, "necessary")))
+span(line, "s", 2)                    # the second «s» alone
+```
+
+Nothing is typeset again, so spacing, kerning and ligatures stay as drawn
+(`isolate` and `t2c` brace the piece, which can change them). Without `k` every
+occurrence outside commands is taken; `k` picks one, 1 the first. `text` is
+matched as written in the source, commands and `\$` included:
+`span(line, raw"\\textit{a} and \\textit{b}")`.
+
+Glyphs are not characters: spaces draw nothing, and LaTeX sets ff, fi, fl, ffi,
+ffl, -- and --- as ONE glyph each. A piece that starts or ends inside a ligature
+(«suf» of «sufficient») or splits a construction (`\\sum` without its limits)
+would change what LaTeX draws, and is an error that says so. The first call on a
+formula through LaTeX compiles a twin of its source with the piece marked,
+cached like any formula. Through `:math` the piece is found by its own run of
+glyphs, and when there are not as many runs as times it is written (the «b» of
+`\\sqrt{a^2+b^2}`) `span` refuses and names `via = :latex`; `:typst` has no
+labels to ask.
+
+Like `m[3:8]`, it answers for the text as it was built, by position: a morph
+changes what the glyphs draw and not what `span` calls them, and a text that
+lost or gained children is refused. After [`become!`](@ref) it answers for the
+text it became.
+"""
+function span(m::VMobject, text::AbstractString, k::Union{Nothing,Integer} = nothing)
+    t = m.typeset
+    t === nothing && throw(ArgumentError(
+        "span: this $(tag(m)) was not typeset from a string; span answers for a Tex, an LTex, " *
+        "an LMathTex or a TextMobject (of a Paragraph or a Code, ask one line)"))
+    isempty(text) && throw(ArgumentError("span: an empty string selects nothing"))
+    n = length(m.submobjects)
+    n == t.glyphs || throw(ArgumentError(
+        "span: this $(tag(m)) has $n children and was built with $(t.glyphs); span " *
+        "answers by the positions of the text as built"))
+    return _memoized_group(m, (:span, String(text), k)) do
+        runs = _span_runs(m, t, String(text))
+        k === nothing || 1 <= k <= length(runs) || throw(ArgumentError(
+            "span: «$text» occurs $(length(runs)) time(s); indices are 1-based, asked for nº $k"))
+        picked = k === nothing ? reduce(vcat, runs) : runs[k]
+        isempty(picked) && throw(ArgumentError("span: «$text» draws no glyph in «$(t.source)»"))
+        VGroup(m.submobjects[picked]...)
+    end
+end
+span(w::_Wrapper, text::AbstractString, k::Union{Nothing,Integer} = nothing) = span(_inner(w), text, k)
+
+"The child positions of each occurrence of `text` in reading order."
+function _span_runs(m::VMobject, t::_Typeset, text::String)
+    t.route === :text && return _span_text(m, t, text)
+    t.route === :typst && throw(ArgumentError(
+        "span: Typst labels nothing, so no glyph can be asked for its characters; use " *
+        "via = :latex or via = :math"))
+    written = _tex_spans_of(collect(t.source), text)
+    isempty(written) && throw(ArgumentError(
+        "span: «$text» is not in the source «$(t.source)»; it is matched as written there, " *
+        "commands and \$ included"))
+    lab = try
+        _tex_labelling(t.source; isolate = [t.patterns; text], t2c = t.t2c_keys)
+    catch err
+        err isa ArgumentError || rethrow()
+        throw(ArgumentError("span: «$text» cannot be marked: $(err.msg)"))
+    end
+    # an occurrence inside a command (the a of \frac) got no label
+    spans = [r for r in ((a+1):b for (a, b) in written) if r in @view lab.spans[2:end]]
+    isempty(spans) && throw(ArgumentError(
+        "span: «$text» occurs only inside commands of «$(t.source)»"))
+    return t.route === :latex ? _span_latex(t, text, lab, spans) : _span_math(m, text, length(spans))
+end
+
+"A TextMobject: one child per visible character, keyed by it, walked beside the string."
+function _span_text(m::VMobject, t::_Typeset, text::String)
+    chars = collect(t.source)
+    ranges = _text_ranges(text, chars)
+    isempty(ranges) && throw(ArgumentError("span: «$text» is not in the text «$(t.source)»"))
+    owner = zeros(Int, length(chars))
+    child = 1
+    for (i, ch) in enumerate(chars)
+        child <= length(m.submobjects) && has_key(m.submobjects[child], string(ch)) || continue
+        owner[i] = child
+        child += 1
+    end
+    return [[owner[i] for i in r if owner[i] > 0] for r in ranges]
+end
+
+"Through LaTeX: the glyphs whose label, in a twin with the piece marked, lies inside each occurrence."
+function _span_latex(t::_Typeset, text::String, lab, spans)
+    glyph() = vmob(:Glyph)
+    drawn(source) = (m = vmob(:Tex); (_tex_svg!(m, glyph, _svg_latex_source(source), 1.0), m.submobjects))
+    labels, marked = try
+        drawn(t.document(lab.body, true))
+    catch err
+        err isa ArgumentError || rethrow()
+        throw(ArgumentError("span: LaTeX rejects the source with «$text» marked on its own:\n$(err.msg)"))
+    end
+    asked = _tex_labelling(t.source; isolate = t.patterns, t2c = t.t2c_keys)
+    plain = length(asked.spans) == 1
+    _, built = drawn(t.document(plain ? t.source : asked.body, !plain))
+    if length(marked) != length(built) || !all(map(_same_glyph, marked, built))
+        change = length(marked) != length(built) ?
+                 "$(length(marked)) glyphs instead of $(length(built))" : "the same glyphs in another order"
+        throw(ArgumentError(
+            "span: marking «$text» changes what LaTeX draws ($change): the piece starts or ends " *
+            "inside a ligature (ff, fi, fl, ffi, ffl, --, ---) or splits a construction such as the " *
+            "limits of \\sum; select a larger piece"))
+    end
+    inside(label, r) = 1 <= label < length(lab.spans) && issubset(lab.spans[label+1], r)
+    return [[i for (i, label) in enumerate(labels) if inside(label, r)] for r in spans]
+end
+
+"""
+One glyph of a document and of its marked twin: the same outline, or two rules
+(a fraction bar or a root's bar follows the width of what it spans, which the
+marking can change).
+"""
+function _same_glyph(a::VMobject, b::VMobject)
+    p, q = a.points, b.points
+    length(p) == length(q) || return false
+    near(x, y) = abs(x - y) <= 1f-3
+    all(i -> all(near.(p[i] - p[1], q[i] - q[1])), eachindex(p)) && return true
+    function rule(points)
+        low, high = reduce((x, y) -> min.(x, y), points), reduce((x, y) -> max.(x, y), points)
+        return all(x -> any(i -> near(x[i], low[i]) || near(x[i], high[i]), 1:2), points)
+    end
+    return rule(p) && rule(q)
+end
+
+"""
+Through `:math` every glyph names its character, so an occurrence is a run of
+the piece's own glyphs. As many runs as the piece is written, or it is refused:
+the count is what tells one «b» from another.
+"""
+function _span_math(m::VMobject, text::String, written::Int)
+    want = _pattern_descriptors(text)
+    have = [isempty(get_keys(c)) ? "" : get_keys(c)[1] for c in m.submobjects]
+    runs = Vector{Int}[]
+    i = 1
+    while i <= length(have) - length(want) + 1
+        hit = @views have[i:i+length(want)-1] == want
+        hit && push!(runs, collect(i:i+length(want)-1))
+        i += hit ? length(want) : 1
+    end
+    length(runs) == written || throw(ArgumentError(
+        "span: «$text» is written $written time(s) and its glyphs are drawn $(length(runs)); " *
+        ":math cannot tell which are which, use via = :latex"))
+    return runs
 end

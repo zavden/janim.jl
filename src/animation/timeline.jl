@@ -26,7 +26,7 @@ end
 # ManimGL's `add` (scene.py:331): remove the family, then append on top.
 # `recurse = false` only appends the roots. Same rule as Scene's, so a
 # Timeline and a Scene draw the same list.
-function add!(tl::Timeline, mobs::Mobject...; recurse::Bool = true)
+Base.@nospecializeinfer function add!(tl::Timeline, @nospecialize(mobs::Mobject...); recurse::Bool = true)
     isempty(mobs) && return tl
     if !recurse
         for m in mobs
@@ -42,7 +42,7 @@ _stage_list(tl::Timeline) = tl.mobjects
 # ManimGL's semantics (scene.py:374): the family leaves, and a root that held
 # one of them is replaced by its remaining children, in place.
 # `recurse = false` removes only the roots named.
-function remove!(tl::Timeline, mobs::Mobject...; recurse::Bool = true)
+Base.@nospecializeinfer function remove!(tl::Timeline, @nospecialize(mobs::Mobject...); recurse::Bool = true)
     isempty(mobs) && return tl
     recurse || (filter!(x -> !any(m -> m === x, mobs), tl.mobjects); return tl)
     _remove_from_list!(tl.mobjects, _family_set(mobs))
@@ -64,7 +64,7 @@ Several animations at once = AnimationGroup(lag_ratio=0), as in Manim, and
 `update_rate_info`) — `AnimationGroup(a, b; run_time = T)` is the form that
 shares T between them instead.
 """
-function play!(tl::Timeline, anims::Animation...; run_time = nothing)
+Base.@nospecializeinfer function play!(tl::Timeline, @nospecialize(anims::Animation...); run_time = nothing)
     isempty(anims) && throw(ArgumentError(
         "play! without animations — did you mean wait!(tl, seconds)?"))
     # ManimGL's `play` (`scene.py:579`) hands its `run_time` to

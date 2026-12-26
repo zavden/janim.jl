@@ -2,13 +2,15 @@
 # run records, the mirrors, the mesh records and the draw cache, the vertex
 # arena the runs live in, and the render VM that holds them all.
 #
-#   · a run's six SoA arrays are the very arrays `expanded_data` and
-#     `_concat_expanded` produce, written into a SPAN of the VM's vertex arena
-#     (below);
+#   · a run's six SoA arrays are what its members expand to (`_expand!`),
+#     one after another, in a SPAN of the VM's vertex arena (below);
 #   · every VMobject's source rows are mirrored and memcmp'd once per pass
-#     (`_sync_mirror!`), a member whose rows moved is re-expanded and its
-#     RANGE of every array goes up with `wgpuQueueWriteBuffer`, a run whose
-#     members, gradient or curve counts changed is rebuilt whole;
+#     (`_sync_mirror!`), the members whose rows moved are re-expanded into the
+#     arena's staging rows, in threads when they are many (`_stage!`); when
+#     the walk ends they go up, ONE `wgpuQueueWriteBuffer` per array for each
+#     stretch of the arena they fill, whichever runs it belongs to
+#     (`_send_staged!`); a run whose members, gradient or curve counts
+#     changed is rebuilt whole;
 #   · meshes and clouds keep one buffer per array, an index buffer when
 #     indexed, and re-upload the array whose mirror differs — WHOLE, into the
 #     same buffer when the size fits, into a new one when it grew (a write
@@ -168,6 +170,12 @@ mutable struct VertexArena
     # on the queue), destroyed at the drain.
     pending::Vector{Tuple{Int,Int}}
     retired::Vector{WGPUBuffer}
+    # The rows on their way up: a walk expands here whatever changed, run after
+    # run, and sends it all when it ends.  A stretch is (rows before it,
+    # vertices, elements of the arena before it, with the gradient's uv).
+    staged::ExpandedRows
+    n_staged::Int
+    stretches::Vector{Tuple{Int,Int,Int,Bool}}
 end
 
 """
@@ -247,7 +255,8 @@ const _VARENA_USAGE = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst | WGPUBuf
 
 function VertexArena(gpu::GPU; capacity::Int = 3 * 4096)
     bufs = WGPUBuffer[_gpu_buffer(gpu, capacity * e, _VARENA_USAGE, _VARENA_LABEL) for e in _ARENA_ELEM]
-    return VertexArena(capacity, bufs, [(0, capacity)], Tuple{Int,Int}[], WGPUBuffer[])
+    return VertexArena(capacity, bufs, [(0, capacity)], Tuple{Int,Int}[], WGPUBuffer[],
+                       ExpandedRows(), 0, Tuple{Int,Int,Int,Bool}[])
 end
 
 function _release!(a::VertexArena)
@@ -369,7 +378,7 @@ end
 # ── mirrors ─────────────────────────────────────────────────────────────
 
 "Compare a mobject's source rows with its mirror once per pass; `gen` bumps on a change."
-function _sync_mirror!(cache::GPUDrawCache, m::VMobject)
+function _sync_mirror!(cache::GPUDrawCache, @nospecialize(m::VMobject))
     mir = get(cache.mirrors, m, nothing)
     if mir === nothing
         mir = GPUVMirror(copy(m.points), copy(m.stroke_rgba), copy(m.fill_rgba),
@@ -421,52 +430,152 @@ function _release!(rv::GPURenderVM, rec::GPURunRecord)
     return nothing
 end
 
-"A run's span from scratch, written into the vertex arena."
+"""
+    _stage!(rv::GPURenderVM, run, which, counts, sqrt_area, grad) → starts
+
+Expand the members `which` of a run into the arena's staging rows, one after
+another, and note each one's step budget; member `which[k]` starts after row
+`starts[k]`. A long list is shared among the threads: what a member expands to
+depends on its rows alone, and each writes its own.
+"""
+function _stage!(rv::GPURenderVM, run::Vector{VMobject}, which::AbstractVector{Int}, counts::Vector{Int},
+                 sqrt_area::Vector{Float32}, grad::Union{Nothing,FillGradient})
+    a = rv.varena
+    n = 0
+    for i in which
+        n += counts[i]
+    end
+    a.n_staged + n > _STAGED_VERTICES && _send_staged!(rv)
+    starts = Vector{Int}(undef, length(which))
+    last = a.n_staged
+    for (k, i) in enumerate(which)
+        starts[k] = last
+        last += counts[i]
+    end
+    rows = _reserve!(a.staged, last, grad !== nothing)
+    if n < _THREADED_VERTICES || Threads.nthreads() == 1
+        for (k, i) in enumerate(which)
+            _stage_member!(rows, starts[k], run[i], i, sqrt_area, grad)
+        end
+    else
+        # A member caches its subpath cuts the first time they are asked for,
+        # and one that is in the run twice would be written by two threads.
+        foreach(i -> get_subpath_end_indices(run[i]), which)
+        Threads.@threads for k in eachindex(which)
+            _stage_member!(rows, starts[k], run[which[k]], which[k], sqrt_area, grad)
+        end
+    end
+    a.n_staged = last
+    return starts
+end
+
+# From how many expanded vertices the threads are used: 512 squares, 0.1 ms on
+# one thread and a third of it on four. They pay from a quarter of that, but
+# what they save there is less than a busy machine takes back.
+const _THREADED_VERTICES = 6144
+
+# How many wait for the walk to end: 4 MB of rows.  Past it they go up earlier.
+const _STAGED_VERTICES = 65536
+
+function _stage_member!(rows::ExpandedRows, at::Int, @nospecialize(m::VMobject), i::Int, sqrt_area::Vector{Float32},
+                        grad::Union{Nothing,FillGradient})
+    n = _expand!(rows, at, m, grad)
+    sqrt_area[i] = _max_sqrt_area(view(rows.point, at+1:at+n))
+    return nothing
+end
+
+"The `n` staged rows after row `from` go to after element `to` of the arena; what follows on from the last stretch joins it."
+function _aim_staged!(a::VertexArena, from::Int, n::Int, to::Int, graded::Bool)
+    n == 0 && return nothing
+    if !isempty(a.stretches)
+        f, m, t, g = a.stretches[end]
+        if f + m == from && t + m == to && g == graded
+            a.stretches[end] = (f, m + n, t, g)
+            return nothing
+        end
+    end
+    push!(a.stretches, (from, n, to, graded))
+    return nothing
+end
+
+"Send the staged rows: each stretch is one write per array."
+function _send_staged!(rv::GPURenderVM)
+    gpu, a = rv.gpu, rv.varena
+    rows = a.staged
+    for (from, n, to, graded) in a.stretches
+        r = from+1:from+n
+        _write_range!(gpu, a.bufs[1], view(rows.point, r), to)
+        _write_range!(gpu, a.bufs[2], view(rows.fill_rgba, r), to)
+        _write_range!(gpu, a.bufs[3], view(rows.stroke_rgba, r), to)
+        _write_range!(gpu, a.bufs[4], view(rows.stroke_width, r), to)
+        _write_range!(gpu, a.bufs[5], view(rows.joint_angle, r), to)
+        _write_range!(gpu, a.bufs[6], view(rows.base_normal, r), to)
+        if graded
+            _write_range!(gpu, a.bufs[7], view(rows.grad_uv, r), to)
+            _write_range!(gpu, a.bufs[8], view(rows.grad_uv_base, r), to)
+        end
+    end
+    empty!(a.stretches)
+    a.n_staged = 0
+    return nothing
+end
+
+"A run's span from scratch, staged for the vertex arena."
 function _build_record(rv::GPURenderVM, run, grad, gens::Vector{Int})
-    datas = [expanded_data(m; grad) for m in run]
-    datos = _concat_expanded(datas)
-    counts = [d.n for d in datas]
+    counts = [3 * get_num_curves(m) for m in run]
     offsets = similar(counts)
-    acc = 0
+    n = 0
     for i in eachindex(counts)
-        offsets[i] = acc
-        acc += counts[i]
+        offsets[i] = n
+        n += counts[i]
     end
     fills = [grad !== nothing || _has_fill(m.fill_rgba) for m in run]
     strokes = [_has_stroke(m.stroke_width, m.stroke_rgba) for m in run]
-    sqrt_area = Float32[_max_sqrt_area(d.point) for d in datas]
-    gpu = rv.gpu
-    a = rv.varena
-    base = _alloc!(a, gpu, datos.n)
-    arrays = (datos.point, datos.fill_rgba, datos.stroke_rgba, datos.stroke_width,
-              datos.joint_angle, datos.base_normal)
-    for k in 1:6
-        _write_range!(gpu, a.bufs[k], arrays[k], base)
-    end
-    if grad !== nothing
-        _write_range!(gpu, a.bufs[7], datos.grad_uv, base)
-        _write_range!(gpu, a.bufs[8], datos.grad_uv_base, base)
-    end
-    return GPURunRecord(copy(run), grad, datos.n, offsets, counts, copy(gens), fills, strokes,
+    sqrt_area = Vector{Float32}(undef, length(run))
+    starts = _stage!(rv, run, eachindex(run), counts, sqrt_area, grad)
+    base = _alloc!(rv.varena, rv.gpu, n)
+    _aim_staged!(rv.varena, starts[1], n, base, grad !== nothing)
+    return GPURunRecord(copy(run), grad, n, offsets, counts, copy(gens), fills, strokes,
                         sqrt_area, base, 0)
 end
 
-"Re-expand member `i` and upload its range of every array, into the run's span."
-function _upload_member!(rv::GPURenderVM, rec::GPURunRecord, i::Int, d)
-    off = rec.base + rec.offsets[i]
-    gpu = rv.gpu
-    a = rv.varena
-    _write_range!(gpu, a.bufs[1], d.point, off)
-    _write_range!(gpu, a.bufs[2], d.fill_rgba, off)
-    _write_range!(gpu, a.bufs[3], d.stroke_rgba, off)
-    _write_range!(gpu, a.bufs[4], d.stroke_width, off)
-    _write_range!(gpu, a.bufs[5], d.joint_angle, off)
-    _write_range!(gpu, a.bufs[6], d.base_normal, off)
-    if rec.grad !== nothing
-        _write_range!(gpu, a.bufs[7], d.grad_uv, off)
-        _write_range!(gpu, a.bufs[8], d.grad_uv_base, off)
+"""
+The members to send so that `changed` go up: with them, the unchanged ones that
+stand between two of them in a short gap. What the arena holds of those is what
+they expand to, and sending 384 vertices again costs what the six writes of one
+more stretch do (measured: 2.9 µs a write, 0.046 a vertex).
+"""
+function _with_short_gaps(changed::Vector{Int}, rec::GPURunRecord)
+    which = Int[]
+    for i in changed
+        if !isempty(which)
+            before = which[end]
+            gap = rec.offsets[i] - rec.offsets[before] - rec.counts[before]
+            gap <= 384 && append!(which, before+1:i-1)
+        end
+        push!(which, i)
     end
-    rec.sqrt_area[i] = _max_sqrt_area(d.point)
+    return which
+end
+
+"Re-expand the members of a run whose rows changed since they were staged."
+function _stage_changed!(rv::GPURenderVM, rec::GPURunRecord, run::Vector{VMobject})
+    cache = rv.cache
+    differs(i) = rec.gens[i] != _sync_mirror!(cache, run[i]).gen
+    findfirst(differs, eachindex(run)) === nothing && return nothing      # what most runs do in most frames
+    changed = [i for i in eachindex(run) if differs(i)]
+    which = _with_short_gaps(changed, rec)
+    graded = rec.grad !== nothing
+    starts = _stage!(rv, run, which, rec.counts, rec.sqrt_area, rec.grad)
+    for (k, i) in enumerate(which)
+        _aim_staged!(rv.varena, starts[k], rec.counts[i], rec.base + rec.offsets[i], graded)
+    end
+    for i in changed
+        mir = _sync_mirror!(cache, run[i])        # compared above, only looked up here
+        rec.gens[i] = mir.gen
+        rec.fills[i] = graded || mir.has_fill
+        rec.strokes[i] = mir.has_stroke
+    end
     return nothing
 end
 
@@ -477,13 +586,8 @@ function _run_record!(rv::GPURenderVM, run::Vector{VMobject}, grad)
         return _build_record(rv, run, grad, zeros(Int, length(run)))
     end
     head = _sync_mirror!(cache, run[1])
-    rec = nothing
-    for r in head.runs
-        if _same_members(r.members, run)
-            rec = r
-            break
-        end
-    end
+    slot = findfirst(r -> _same_members(r.members, run), head.runs)
+    rec = slot === nothing ? nothing : head.runs[slot]
     rebuild = rec === nothing || rec.grad !== grad
     if !rebuild
         for (i, m) in enumerate(run)
@@ -500,20 +604,11 @@ function _run_record!(rv::GPURenderVM, run::Vector{VMobject}, grad)
             push!(head.runs, rec)
         else
             _release!(rv, rec)
-            slot = findfirst(r -> r === rec, head.runs)
             rec = _build_record(rv, run, grad, gens)
             head.runs[slot] = rec
         end
     else
-        for (i, m) in enumerate(run)
-            mir = _sync_mirror!(cache, m)
-            if rec.gens[i] != mir.gen
-                _upload_member!(rv, rec, i, expanded_data(m; grad))
-                rec.gens[i] = mir.gen
-                rec.fills[i] = grad !== nothing || mir.has_fill
-                rec.strokes[i] = mir.has_stroke
-            end
-        end
+        _stage_changed!(rv, rec, run)
     end
     rec.last_pass = cache.pass
     return rec::GPURunRecord

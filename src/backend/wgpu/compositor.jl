@@ -731,9 +731,9 @@ function _gaussian_1d!(cg::GPUCompositor, rv::GPURenderVM, src::Int, σ::Float64
         end
     end
     s, tent, gauss = wide
-    first = _blur_pass!(cg, rv, _scratch(cg, src), src, step, tent)
+    smeared = _blur_pass!(cg, rv, _scratch(cg, src), src, step, tent)
     return _with_live(cg, src) do
-        _blur_pass!(cg, rv, _scratch(cg, first), first, (s * step[1], s * step[2]), gauss)
+        _blur_pass!(cg, rv, _scratch(cg, smeared), smeared, (s * step[1], s * step[2]), gauss)
     end
 end
 
@@ -796,9 +796,9 @@ function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::Bloom, src::Int)
     # alpha above 1 (an opaque fill's edge) — one pass instead of thirteen
     ef.intensity == 0 && return _quad!(cg, rv, :saturate, _scratch(cg, src); a = src)
     σ0 = max(_sigma_px(cg, ef.sigma, false), 0.5)
-    hp = 5                                    # halo ping-pong: slots 5/6
-    first = true
-    _with_live(cg, src, 5, 6) do
+    halo = _with_live(cg, src, 5, 6) do
+        hp = 5                                # halo ping-pong: slots 5/6
+        first = true
         for σ in (σ0, 2σ0, 4σ0)               # the pyramid of blurs
             bright = _quad!(cg, rv, :bright, _scratch(cg, src); a = src,
                             params = QuadParams(f0 = (Float32(ef.threshold),)))
@@ -815,9 +815,10 @@ function _apply_effect!(cg::GPUCompositor, rv::GPURenderVM, ef::Bloom, src::Int)
             hp = other
             first = false
         end
+        hp
     end
-    return _with_live(cg, hp) do
-        _quad!(cg, rv, :add2, _scratch(cg, src); a = src, b = hp,
+    return _with_live(cg, halo) do
+        _quad!(cg, rv, :add2, _scratch(cg, src); a = src, b = halo,
                params = QuadParams(f0 = (Float32(ef.intensity),)))
     end
 end
@@ -966,9 +967,9 @@ function _apply_mask!(cg::GPUCompositor, rv::GPURenderVM, cam::Camera, cam_u, m:
             _content!(cg, rv, m.content, cam_u, _view(cg, 2), cg.depth_view, WGPUTextureView(C_NULL), 1,
                       WGPUTextureFormat_RGBA16Float)
         end
-        mcur = _quad!(cg, rv, :decode, _scratch(cg, 2); a = 2)
+        decoded = _quad!(cg, rv, :decode, _scratch(cg, 2); a = 2)
         cg.ppu = cam.width / cam.frame_width  # …so its feather converts there too
-        m.feather > 0 && (mcur = _apply_effect!(cg, rv, Blur(m.feather), mcur))
+        mcur = m.feather > 0 ? _apply_effect!(cg, rv, Blur(m.feather), decoded) : decoded
         _with_live(cg, mcur) do
             _quad!(cg, rv, :mask, _scratch(cg, cur); a = cur, b = mcur,
                    params = QuadParams(i0 = (Int32(m.luma), Int32(m.invert), Int32(m.hard))))
@@ -1024,11 +1025,13 @@ function _compose_into!(cg::GPUCompositor, rv::GPURenderVM, cam::Camera, cam_u, 
         layer = comp.layers[i]
         if layer.content === nothing          # adjustment layer
             cg.ppu = cam.width / cam.frame_width   # adjusts the COMPOSITION's world
-            cur = accum[a]
-            _with_live(cg, accum[1], accum[2]) do
-                for ef in layer.effects       # effects over what is BELOW
-                    cur = _apply_effect!(cg, rv, ef, cur)
+            below = accum[a]
+            cur = _with_live(cg, accum[1], accum[2]) do
+                adjusted = below              # effects over what is BELOW
+                for ef in layer.effects
+                    adjusted = _apply_effect!(cg, rv, ef, adjusted)
                 end
+                adjusted
             end
             # the result must live in the accumulator: a scratch would not
             # survive the next layer's chain

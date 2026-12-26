@@ -375,15 +375,27 @@ function Cross(m::Mobject; color = RED, stroke_width::Real = 6.0,
 end
 
 """
-    DashedVMobject(m; num_dashes=15, positive_space_ratio=0.5, kw...)
+    DashedVMobject(m; num_dashes=15, positive_space_ratio=0.5, by_length=false, color, stroke_width)
 
-Chop `m`'s path into dashes BY ARC LENGTH, so the dashes stay evenly spaced
-along a curve instead of bunching where the parametrisation is dense — which
-is what a naive split by parameter does on a circle.
+Chop `m`'s path into dashes, `positive_space_ratio` of each period inked.
+
+The path is cut by curve parameter, as ManimGL cuts it: every curve gets the
+same share of the pattern whatever its length, so the short curves of a
+[`RoundedRectangle`](@ref)'s corners get dots and its long sides get bars.
+`by_length = true` cuts it at equal arc lengths instead (Manim CE's
+`equal_lengths`): every dash, and every gap of a subpath, measures the same. A
+closed path then has as many gaps as dashes, its seam on a gap; an open one
+starts and ends on a dash; and the subpaths of one mobject share the dashes by
+length, so none straddles the jump between two of them.
+
+```julia
+card = RoundedRectangle(width = 4, height = 1.5, corner_radius = 0.3)
+DashedVMobject(card; num_dashes = 30, by_length = true)
+```
 """
 function DashedVMobject(m::VMobject; num_dashes::Int = 15,
-                        positive_space_ratio::Real = 0.5, color = nothing,
-                        stroke_width = nothing)
+                        positive_space_ratio::Real = 0.5, by_length::Bool = false,
+                        color = nothing, stroke_width = nothing)
     num_dashes < 1 && throw(ArgumentError("DashedVMobject: num_dashes must be ≥ 1"))
     r = Float64(positive_space_ratio)
     (0 < r <= 1) || throw(ArgumentError(
@@ -394,24 +406,68 @@ function DashedVMobject(m::VMobject; num_dashes::Int = 15,
     # from its dashes (below).
     g = vmob(:DashedVMobject)
     match_style!(g, m)
-    add!(g, _dash_pieces(m, num_dashes, r; color, stroke_width)...)
+    spans = by_length ? _dash_spans_by_length(m, num_dashes, r) : _dash_spans(num_dashes, r)
+    add!(g, _dash_pieces(m, spans; color, stroke_width)...)
     return g
 end
 
 """
-The dashes themselves. The alphas are GL's: a period per dash, the dash `r`
-of it, and the whole ladder rescaled by `1 − 1/n + r/n` so the last dash ENDS
-where the path ends (vectorized_mobject.py, DashedVMobject), so `get_end` of a
-dashed line is the end of the path.
+Where each dash starts and ends, by curve parameter. The alphas are GL's: a
+period per dash, the dash `r` of it, and the whole ladder rescaled by
+`1 − 1/n + r/n` so the last dash ENDS where the path ends
+(vectorized_mobject.py, DashedVMobject), so `get_end` of a dashed line is the
+end of the path.
 """
-function _dash_pieces(m::VMobject, num_dashes::Int, r::Float64; color, stroke_width)
+function _dash_spans(num_dashes::Int, r::Float64)
     period = 1.0 / num_dashes
     partial = r * period
     ladder = 1.0 - period + partial
+    starts = [(k * period) / ladder for k in 0:(num_dashes - 1)]
+    return [(a, min(a + partial, 1.0)) for a in starts]
+end
+
+"""
+Where each dash of `DashedVMobject(m; by_length = true)` starts and ends: the
+proportions `pointwise_become_partial!` takes (by curve count) of dashes of
+equal ARC LENGTH, Manim CE's `equal_lengths` pattern on every subpath. A closed
+subpath gets as many gaps as dashes (`r / n` and `(1 − r) / n` of its length);
+an open one starts and ends on a dash (gaps of `(1 − r) / (n − 1)`). The dashes
+are shared among the subpaths by length, those left over going to the largest
+remainders. A path without length has none to share and is cut by parameter.
+Janim.py's `_dashes_by_length` is the same arithmetic.
+"""
+function _dash_spans_by_length(m::VMobject, num_dashes::Int, r::Float64)
+    count = get_num_curves(m)
+    count == 0 && return _dash_spans(num_dashes, r)
+    ends = get_subpath_end_indices(m)
+    starts = [1; ends[1:end-1] .+ 2]
+    tables = [arc_length_table(@view m.points[s:e]) for (s, e) in zip(starts, ends)]
+    total = foldl(+, (t[end] for t in tables))
+    total > 0 || return _dash_spans(num_dashes, r)
+    shares = [num_dashes * t[end] / total for t in tables]
+    counts = floor.(Int, shares)
+    by_remainder = sortperm(counts .- shares; alg = Base.Sort.DEFAULT_STABLE)
+    counts[by_remainder[1:num_dashes-sum(counts)]] .+= 1
+    spans = NTuple{2,Float64}[]
+    for (s, e, table, n) in zip(starts, ends, tables, counts)
+        n == 0 && continue
+        before, curves = (s - 1) ÷ 2, (e - s) ÷ 2
+        closed = maximum(abs, m.points[s] - m.points[e]) <= 1f-5
+        dash = r / n
+        gap = closed ? (1 - r) / n : n > 1 ? (1 - r) / (n - 1) : 1 - r
+        for k in 0:(n - 1)
+            a = k * (dash + gap)
+            b = min(a + dash, 1.0)
+            push!(spans, map(x -> (before + proportion_at_length(table, x) * curves) / count, (a, b)))
+        end
+    end
+    return spans
+end
+
+"The dashes themselves: the piece of `m`'s path in each span, in `m`'s style."
+function _dash_pieces(m::VMobject, spans; color, stroke_width)
     pieces = VMobject[]
-    for k in 0:(num_dashes - 1)
-        a = (k * period) / ladder
-        b = min(a + partial, 1.0)
+    for (a, b) in spans
         piece = VMobject()
         match_points!(piece, m)
         pointwise_become_partial!(piece, m, a, b)
@@ -461,8 +517,7 @@ function DashedLine(p1, p2; dash_length::Real = 0.05,
     # alphas.)
     m = vmob(:DashedLine)
     match_style!(m, base)
-    add!(m, _dash_pieces(base, n, Float64(positive_space_ratio);
-                         color = nothing, stroke_width = nothing)...)
+    add!(m, _dash_pieces(base, _dash_spans(n, ratio); color = nothing, stroke_width = nothing)...)
     return m
 end
 

@@ -49,10 +49,25 @@ function _splitmix64(x::UInt64)
     return x ⊻ (x >> 31)
 end
 
-"A uniform in [0,1) from a counter tuple — the A2 replacement for np.random."
-function _hash01(k1::Integer, k2::Integer = 0, k3::Integer = 0)
-    h = _splitmix64(_splitmix64(_splitmix64(UInt64(k1) + 0x9e37) ⊻
-                                UInt64(k2) * 0x85eb) ⊻ UInt64(k3) * 0xc2b2)
+"""
+    hash01(k1, k2 = 0, k3 = 0) → Float64
+
+A number in [0, 1) that depends on nothing but its integer arguments: the
+random numbers of a scene that has to come out the same on every render.
+
+```julia
+spread(k) = 2 * hash01(k, 1) - 1                                       # in [-1, 1)
+stars = [Point3f(7 * spread(k), 4 * hash01(k, 2) - 2, 0) for k in 1:300]
+```
+
+Give it what names the number — which star, which coordinate, a seed — and not
+a counter that depends on the order of the calls. It is one hash (splitmix64),
+so it is the same number in every process, on every machine and in Janim.py's
+`hash01`, which Julia's `rand` does not promise from one version to the next.
+"""
+function hash01(k1::Integer, k2::Integer = 0, k3::Integer = 0)
+    h = _splitmix64(_splitmix64(_splitmix64(k1 % UInt64 + 0x9e37) ⊻
+                                (k2 % UInt64) * 0x85eb) ⊻ (k3 % UInt64) * 0xc2b2)
     return Float64(h >> 11) * 0x1p-53
 end
 
@@ -100,22 +115,31 @@ fixed-step RK4. `f` is pointwise: an NTuple in, an indexable out. No
 adaptive solver and no dependency: the result is judged against the CLOSED
 FORM, and GL's own RK45 spread is the fairness bar.
 """
-function ode_solution_points(f, state0::NTuple{D,Float64}, time::Real;
-                              dt::Real = 0.01) where {D}
+function ode_solution_points(f::F, state0::NTuple{D,Float64}, time::Real;
+                              dt::Real = 0.01) where {F,D}
     n = max(ceil(Int, time / dt), 1)       # arange(0, time, dt) length
     out = Vector{NTuple{D,Float64}}(undef, n)
-    s = state0
-    out[1] = s
+    out[1] = state0
     h = Float64(dt)
     for k in 2:n
-        k1 = f(s)
-        k2 = f(ntuple(i -> s[i] + h / 2 * k1[i], D))
-        k3 = f(ntuple(i -> s[i] + h / 2 * k2[i], D))
-        k4 = f(ntuple(i -> s[i] + h * k3[i], D))
-        s = ntuple(i -> s[i] + h / 6 * (k1[i] + 2k2[i] + 2k3[i] + k4[i]), D)
-        out[k] = s
+        out[k] = _rk4_step(f, out[k-1], h)
     end
     return out
+end
+
+"""
+One classic RK4 step of size `h` from the state `s`. A function of its own,
+not the body of the loop: a loop that reassigned `s` under the closures below
+would keep it in a box, without its type, and run 80 times slower.
+(`f::F`: a function that is only handed on is not specialised on unless its
+type is a parameter.)
+"""
+function _rk4_step(f::F, s::NTuple{D,Float64}, h::Float64) where {F,D}
+    k1 = f(s)
+    k2 = f(ntuple(i -> s[i] + h / 2 * k1[i], Val(D)))
+    k3 = f(ntuple(i -> s[i] + h / 2 * k2[i], Val(D)))
+    k4 = f(ntuple(i -> s[i] + h * k3[i], Val(D)))
+    return ntuple(i -> s[i] + h / 6 * (k1[i] + 2k2[i] + 2k3[i] + k4[i]), Val(D))
 end
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -320,7 +344,8 @@ function StreamLines(func, coordinate_system;
     counter = 0
     for rep in 1:n_repeats, c in base_coords
         counter += 1
-        seed = ntuple(i -> c[i] + nf * _hash01(jitter_seed, counter, i), D)
+        k = counter                        # the closure's own: capturing `counter` would box it
+        seed = ntuple(i -> c[i] + nf * hash01(jitter_seed, k, i), D)
         sol = ode_solution_points(func, seed, solution_time; dt)
         line = VMobject()
         set_points_smoothly!(line, [Point3f(_c2p(cs, s)) for s in sol])
@@ -394,7 +419,7 @@ function AnimatedStreamLines(sl::StreamLines;
         base[i] = Float32[line.stroke_width[j] *
                           kern(n == 1 ? 0.0 : (j - 1) / (n - 1)) for j in 1:n]
     end
-    times = [-Float64(lag_range) * _hash01(phase_seed, i) for i in 1:length(lines)]
+    times = [-Float64(lag_range) * hash01(phase_seed, i) for i in 1:length(lines)]
     g = VGroup()
     for line in lines
         add!(g, line)

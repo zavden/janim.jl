@@ -94,7 +94,7 @@ BackgroundRectangle(m; color = BLACK, opacity = 0.75, buff = 0.1)
 Underline(m; buff = 0.1, stroke_width = 3.0)
 Cross(m; color = RED, stroke_width = 6.0)
 DashedLine(p1, p2; dash_length = 0.1, positive_space_ratio = 0.5)
-DashedVMobject(m; num_dashes = 15, positive_space_ratio = 0.5)
+DashedVMobject(m; num_dashes = 15, positive_space_ratio = 0.5, by_length = false)
 Angle(line1, line2; radius = nothing, quadrant = (1, 1), other_angle = false)
 RightAngle(line1, line2; length = 0.4)
 ```
@@ -103,7 +103,9 @@ These MEASURE the thing they annotate, so they are placed by giving them the
 mobject rather than coordinates. [`Brace`](@ref) is ManimCE's brace path, built
 without LaTeX: its curls keep their shape at any span, `sharpness` (CE's, 2 by
 default) tightens them, and `color` fills it. [`DashedVMobject`](@ref) dashes
-any path, not just a straight one. [`angle_value`](@ref) reads an
+any path, not just a straight one: by curve parameter, as ManimGL, which gives
+the short corners of a rounded rectangle dots and its sides bars, or, with
+`by_length = true`, in dashes of one arc length. [`angle_value`](@ref) reads an
 [`Angle`](@ref) back as a number, and [`line_intersection`](@ref) finds where
 two lines cross.
 
@@ -239,6 +241,19 @@ call). See [Extending the engine](extending.md) and, for
 the path API, [`set_points_as_corners!`](@ref),
 [`set_points_smoothly!`](@ref), [`add_subpath!`](@ref) and
 [`start_new_path!`](@ref).
+
+## Asking about an outline
+
+```julia
+flatten(m; tolerance = 1e-3)     # polylines, one per subpath: what a triangulation takes
+signed_area(m)                   # exact; positive counterclockwise, and holes subtract
+winding_number(m, point) != 0    # is the point inside? the rule the fill paints by
+```
+
+They answer for the drawn outline of `m` and everything in it, a formula's
+glyphs included: which random dots fall in the ink of a letter, where a ball
+hits a logo. [`get_real_center_of_mass`](@ref) is where the same region
+balances.
 
 ## Reference
 

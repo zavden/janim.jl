@@ -1,0 +1,23 @@
+route	source	piece	children	every	last
+math	\frac{a+b}{c} = \sqrt{a^2 + b^2}	a	13	1 9	9
+math	\frac{a+b}{c} = \sqrt{a^2 + b^2}	b^2	13	12 13	12 13
+math	\frac{a+b}{c} = \sqrt{a^2 + b^2}	\sqrt{a^2 + b^2}	13	7 8 9 10 11 12 13	7 8 9 10 11 12 13
+math	\frac{a+b}{c} = \sqrt{a^2 + b^2}	+	13	2 11	11
+math	\sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}	n	14	3 8	8
+math	\sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}	\pi^2	14	11 12	11 12
+math	\sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}	\frac{1}{n^2}	14	6 7 8 9	6 7 8 9
+math	\sum_{n=1}^{\infty} \frac{1}{n^2} = \frac{\pi^2}{6}	\sum	14		
+text	We find the efficient final office	find	23	3 4 5	3 4 5
+text	We find the efficient final office	efficient	23	9 10 11 12 13 14 15	9 10 11 12 13 14 15
+text	We find the efficient final office	ff	23		
+text	We find the efficient final office	fin	23	3 4 16 17	16 17
+text	We find the efficient final office	office	23	20 21 22 23	20 21 22 23
+text	$P$ is \textit{necessary} and \textit{sufficient} for $Q$	necessary	27	4 5 6 7 8 9 10 11 12	4 5 6 7 8 9 10 11 12
+text	$P$ is \textit{necessary} and \textit{sufficient} for $Q$	sufficient	27	16 17 18 19 20 21 22 23	16 17 18 19 20 21 22 23
+text	$P$ is \textit{necessary} and \textit{sufficient} for $Q$	suf	27		
+text	$P$ is \textit{necessary} and \textit{sufficient} for $Q$	it	27		
+text	$P$ is \textit{necessary} and \textit{sufficient} for $Q$	$Q$	27	27	27
+plain	a stable orbit is a stable orbit	stable orbit	26	2 3 4 5 6 7 8 9 10 11 12 16 17 18 19 20 21 22 23 24 25 26	16 17 18 19 20 21 22 23 24 25 26
+plain	a stable orbit is a stable orbit	a	26	1 4 15 18	18
+plain	a stable orbit is a stable orbit	is	26	13 14	13 14
+plain	a stable orbit is a stable orbit	orbits	26		

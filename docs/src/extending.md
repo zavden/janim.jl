@@ -106,7 +106,7 @@ begin!(p::Pulse) = (p.base.starting_mobject = copy(p.base.mobject);
                     interpolate!(p, 0.0); p)
 
 function interpolate!(p::Pulse, α::Real)
-    a = p.base.rate_func(clamp(α, 0, 1))
+    a = sub_alpha(p, α, 1, 1)                # the rate function and the time_span
     become!(p.base.mobject, p.base.starting_mobject)
     scale!(p.base.mobject, 1 + p.amplitude * sin(a * TAU))
     return p
@@ -114,9 +114,12 @@ end
 ```
 
 `AnimBase` carries the shared keywords (`run_time`, `rate_func`, `lag_ratio`,
-`remover`), so your constructor gets all of them for free by splatting `kw...`
-into it. Apply the `rate_func` INSIDE `interpolate!` — that is the convention
-that keeps `play!` in charge of time and nothing else.
+`time_span`, `remover`), so your constructor gets all of them for free by
+splatting `kw...` into it. Apply the `rate_func` INSIDE `interpolate!` — that is
+the convention that keeps `play!` in charge of time and nothing else — and
+apply it through [`sub_alpha`](@ref)`(p, α, i, n)`, member `i` of `n` (`1, 1`
+for the mobject as a whole): an animation that calls `p.base.rate_func` itself
+works, but ignores the `time_span` it is given.
 
 [`finish!`](@ref) has a default; define it when you have cleanup to do.
 

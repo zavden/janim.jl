@@ -36,6 +36,7 @@ include("core/colorspace.jl")       # the exact IEC sRGB transfer pair
 include("core/palette.jl")          # both engines' palettes, GL where they differ
 include("core/palette_catalogs.jl") # GENERATED: ManimCE + CE's six catalogues
 include("core/algebra.jl")
+include("core/reductions.jl")       # ordered_sum: the same last bit on every CPU
 include("core/mobject.jl")
 include("core/interpolable.jl")  # the contract every animation hangs from
 include("core/bbox.jl")
@@ -60,6 +61,7 @@ include("core/image.jl")         # ImageMobject / TexturedSurface
 include("core/model.jl")         # ThreeDModel (OBJ → Group of meshes)
 include("core/dots.jl")          # DotCloud / TrueDot / GlowDots
 include("core/fields.jl")        # VectorField / StreamLines
+include("core/tracks.jl")        # Track: a value that passes through its keys
 include("core/composed.jl")      # mobjects composed of mobjects (course 4.1.3)
 include("core/probability.jl")   # SampleSpace
 include("core/polylabel.jl")     # polylabel and LabeledPolygram
@@ -143,7 +145,7 @@ export backend, gpu_info, GPUValidationError, GPUDeviceLostError, demo_triangle_
 export Camera, render_mobjects, save_ppm
 
 # ── game loop ───────────────────────────────────────────────────────────────
-export Scene, render_frame, animation_map, describe, save_png, use_composition!,
+export Scene, render_frame, animation_map, count_frames, describe, save_png, use_composition!,
     checkpoint!, render_from, checkpoint_states, checkpoint_valid,
     clear_checkpoints!
 
@@ -184,13 +186,13 @@ export Mask, crop, BoxBlur, DirectionalBlur, RadialBlur, Bloom,
     render_frame_motion
 
 # ── text ────────────────────────────────────────────────────────────────────
-export Tex, TextMobject, config_tex!, TransformMatchingTex, TransformMatchingShapes
+export Tex, TextMobject, span, config_tex!, TransformMatchingTex, TransformMatchingShapes
 # ManimCE's highlighted listing: its three parts and its two style helpers
 export Code, get_code_lines, get_line_numbers, get_background, get_styles_list,
     get_pygments_style
 
 # ── 3D ──────────────────────────────────────────────────────────────────────
-export Surface, Sphere, Torus, PlaneXY, unit_normals, SurfaceMesh,
+export Surface, Sphere, Torus, PlaneXY, unit_normals, mesh_normals!, SurfaceMesh,
     ImplicitFunction, ThreeDModel,
     set_shading!, apply_depth_test!, fix_in_frame!, set_color!,
     reorient!, set_euler_angles!, increment_euler_angles!, get_euler_angles,
@@ -238,9 +240,11 @@ export Point3f,   # the engine's point type (GeometryBasics)
     DEFAULT_MOBJECT_COLOR, DEFAULT_LIGHT_COLOR,
     # points, style and family
     get_points, set_points!, append_points!, clear_points!,
-    get_num_points, has_points, get_all_points, set_stroke!, set_backstroke!, set_fill!,
+    get_num_points, has_points, get_all_points, note_changed_data!,
+    set_stroke!, set_backstroke!, set_fill!,
     set_style!, fade!, DEFAULT_STROKE_WIDTH,
-    add!, remove!, get_family, tag,
+    add!, remove!, set_submobjects!, replace_submobject!, insert_submobject!,
+    get_family, tag,
     vmob,      # the base constructor IS the extension seam
     # paths
     start_new_path!, add_line_to!, add_quadratic_bezier_to!,
@@ -251,6 +255,8 @@ export Point3f,   # the engine's point type (GeometryBasics)
     # curves
     reverse_points!, insert_n_curves!, get_subcurve, CurvesAsSubmobjects,
     get_nth_curve_points, get_anchors, get_handles, get_vertices,
+    # what an outline encloses
+    flatten, signed_area, winding_number,
     # bounding box
     get_bounding_box, get_bounding_box_point, get_center, get_center_of_mass,
     get_real_center_of_mass,
@@ -269,7 +275,7 @@ export Point3f,   # the engine's point type (GeometryBasics)
     suspend_updating!, resume_updating!, has_updaters, has_time_based_updaters,
     # algebra
     rotation_matrix, rotate_vector, compass_directions,
-    quadratic_bezier_points_for_arc, interpolate, inverse_interpolate,
+    quadratic_bezier_points_for_arc, interpolate, inverse_interpolate, interp,
     angle_of_vector, angle_between_vectors, rotation_between_vectors
 
 # ── cross-cutting foundations ───────────────────────────────────────────────
@@ -296,6 +302,7 @@ export center!, align_on_border!, to_edge!, to_corner!, next_to!, align_to!,
     match_coord!, match_x!, match_y!, match_z!,
     match_dim_size!, match_width!, match_height!, match_depth!,
     match_color!, match_style!, get_color,
+    get_fill_color, get_fill_opacity, get_stroke_color, get_stroke_opacity, get_stroke_width,
     arrange!, arrange_in_grid!, surround!, replace!,
     space_out_submobjects!
 # addressing children by key
@@ -309,6 +316,7 @@ export NumberLine, Axes, NumberPlane, ComplexPlane, PolarPlane, ThreeDAxes,
     get_number_mobject, add_numbers!, add_coordinate_labels!, get_default_coordinate_values,
     get_tick_range, tick_range, get_origin,
     get_x_axis, get_y_axis, plot, plot!, get_area, get_graph_label,
+    input_to_graph_point, i2gp, get_riemann_rectangles,
     get_v_line, get_h_line, polar_to_point,
     # the free-standing curve, and the graph through the axes
     ParametricCurve, FunctionGraph, get_parametric_curve,
@@ -333,7 +341,8 @@ export DotCloud, TrueDot, GlowDot, GlowDots,
 
 # fields: one batched VMobject per field, RK4 + counter-hash flow
 export VectorField, TimeVaryingVectorField, update_vectors!,
-    StreamLines, AnimatedStreamLines, ode_solution_points
+    StreamLines, AnimatedStreamLines, ode_solution_points,
+    hash01                    # the random numbers of a scene that repeats
 
 # the rest of the shape zoo
 export Ellipse, AnnularSector, Sector, Annulus, ArcBetweenPoints, Elbow,
@@ -388,7 +397,7 @@ export Animation, Transform, ShowCreation, Create, FadeIn, FadeOut,
     # emphasis
     Indicate, Flash, Circumscribe, FocusOn, Wiggle, SurroundingRectangle,
     # trackers and the numbers they drive
-    ValueTracker, ComplexValueTracker, get_value, set_value!, increment_value!, Group,
+    ValueTracker, ComplexValueTracker, get_value, set_value!, increment_value!, Track, Group,
     DecimalNumber, IntegerMobject, set_number!, always_redraw,
     ChangingDecimal, ChangeDecimalToValue, CountInFrom,
     # the camera as an animatable mobject
@@ -477,6 +486,26 @@ using PrecompileTools
         # the first formula pays JIT + font loading (3.6 s measured) — let
         # precompilation pay it, not the user
         Tex(raw"x^2 + \frac{1}{2}")
+        # what almost every scene plays first: a formula written, a text and a
+        # shape brought in, moved, turned into others and taken away (a
+        # Timeline: no GPU, no video)
+        let tl = Timeline(fps = 4), f = Tex(raw"a^2 + b = \frac{1}{2}"), c = set_fill!(Circle(; color = BLUE); opacity = 0.5),
+            t = try
+                TextMobject("text"; size = 0.4)
+            catch                             # no DejaVu Sans on this machine: installing must not need it
+                Square()
+            end
+            play!(tl, Write(f), FadeIn(t; shift = UP), ShowCreation(c); run_time = 0.5)
+            play!(tl, animate(f, (scale!, 1.3), (shift!, UP)), animate(t, (set_opacity!, 0.5)), animate(c, (shift!, RIGHT));
+                  run_time = 0.5)
+            play!(tl, Transform(f, Tex("x + 1")), FadeOut(t; shift = DOWN), GrowFromCenter(Arrow()),
+                  LaggedStart(FadeIn(Dot()), FadeIn(Line())); run_time = 0.5)
+            foreach(expanded_data, get_family(f))
+        end
+        # The faces opened above are FreeType pointers of THIS process: saved in
+        # the image they would be read by the next one, a segfault at its first
+        # text.
+        empty!(_FONT_CACHE)
     end
 end
 
@@ -490,11 +519,9 @@ end
 # on a build machine.
 #
 # Only concrete signatures are listed. The scene-building entries
-# (`render_frame`, `Scene`) specialise on the user's own `construct` closure
-# and cannot be precompiled for a type that does not exist yet — but almost
-# nothing hangs off that specialisation: the expensive tree is reached
-# through `_draw_frame!(::Scene)`, whose argument types are the same for
-# every scene in the world.
+# (`render_frame`, `Scene`) take the user's own `construct`, a type that does
+# not exist yet: they do not specialise on it (`@nospecialize`), so one
+# compiled copy serves every scene.
 #
 # The list is the WebGPU renderer's: `GPURenderVM`, `FramePipeline`,
 # `camera_uniforms(cam; flip_y = false)` because that is what `draw_scene!`
@@ -513,26 +540,31 @@ let ok = 0, tried = 0
     add(draw_scene!, (GPURenderVM, Vector{Mobject}, Camera))
     add(camera_uniforms, (Camera,))
 
-    # …and the handful that DO see the shape. The tag is a type
-    # parameter (`VMobject{:Circle}`) so that `interpolate(::Circle, ::Square)`
-    # can be a method — real dispatch, and worth it. The bill it quietly runs
-    # up is here: anything taking a VMobject is compiled once PER SHAPE, so a
-    # scene with a Square pays again for what the Circle already compiled.
-    # `expanded_data` and its two helpers are the whole per-shape surface —
-    # the records and the passes take the expanded NamedTuple, whose type is
-    # the same for every shape.
+    # …and the handful that DO see the shape. The tag is a type parameter
+    # (`VMobject{:Circle}`) so that `interpolate(::Circle, ::Square)` can be a
+    # method — real dispatch, and worth it. The bill it quietly runs up is that
+    # anything taking a VMobject is compiled once PER SHAPE. What runs per
+    # mobject and per frame is worth it, a copy for each shape the engine has:
+    # one for all would read the fields through the runtime, at twice the time.
+    # What runs once per animation, or when a family changes (`align_points!`,
+    # `become!`, `_add_children!`…), says `@nospecialize`, and one copy serves
+    # every shape, yours included.
     for tag in (:Circle, :Square, :Rectangle, :Line, :Arrow, :Dot, :Polygon,
                 :RegularPolygon, :Triangle, :Ellipse, :Arc, :ArcBetweenPoints,
                 :Annulus, :AnnularSector, :Sector, :RoundedRectangle, :Star,
-                :Elbow, :Angle, :VGroup, :Tex, :TextMobject, :SVGMobject,
-                :TracedPath, :Matrix, :Table)
+                :Elbow, :Angle, :VGroup, :Tex, :TextMobject, :Glyph, :SVGMobject,
+                :TracedPath, :Matrix, :Table, :Brace, :DashedLine, :VMobject)
         V = VMobject{tag}
-        add(expanded_data, (V,))
         add(_draw_family, (V,))          # what _draw_list! walks
-        add(active_fill_gradient, (V,))
-        add(Core.kwcall,
-            (NamedTuple{(:grad,),Tuple{Nothing}}, typeof(expanded_data), V))
+        add(get_family, (V,))
+        add(has_updaters, (V,))
+        add(get_bounding_box, (V,))
+        add(refresh_bounding_box!, (V,))
+        add(set_points!, (V, Vector{Point3f}))
+        add(interpolate!, (V, V, V, Float64))
+        add(pointwise_become_partial!, (V, V, Int, Float64))
     end
+    add(active_fill_gradient, (VMobject,))
 
     # The walk and the records take the camera's uniform bundle, whose type
     # is long and would rot the moment a field moves. So COMPUTE it instead
@@ -541,6 +573,8 @@ let ok = 0, tried = 0
     let C = typeof(camera_uniforms(Camera(); flip_y = false))
         add(_draw_list!, (GPURenderVM, Vector{Mobject}, C))
         add(_run_record!, (GPURenderVM, Vector{VMobject}, Nothing))
+        add(_stage_changed!, (GPURenderVM, GPURunRecord, Vector{VMobject}))
+        add(_stage_member!, (ExpandedRows, Int, VMobject, Int, Vector{Float32}, Nothing))
         add(_build_record, (GPURenderVM, Vector{VMobject}, Nothing, Vector{Int}))
         add(_draw_family, (Group,))
         add(get_family, (Group,))
@@ -606,6 +640,16 @@ let ok = 0, tried = 0
     # loading and naming it here would drag VideoIO back into the image.
     add(close_pipeline!, (FramePipeline,))
     add(enqueue!, (FramePipeline,))
+    # The doors, one copy each for every `construct`, with the keywords scenes
+    # are usually called with (each set of keywords is a type of its own).
+    let fps = 30, resolution = (1280, 720), png = "", output = ""
+        for kw in ((;), (; png), (; resolution, png), (; fps, resolution), (; fps, resolution, png))
+            add(Core.kwcall, (typeof(kw), typeof(render_frame), Function, Float64))
+        end
+        for kw in ((; output), (; output, fps), (; output, fps, resolution))
+            add(Core.kwcall, (typeof(kw), Type{Scene}, Function))
+        end
+    end
 
     global const _PRECOMPILE_LOOP = (; ok, tried)
 end

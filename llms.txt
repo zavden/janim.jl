@@ -60,6 +60,7 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   play!/wait! map without presenting anything; pick meaningful frames to
   look at instead of guessing times. It opens a GPU context too (the same
   simulation with every frame's drawing skipped), for the same reason.
+  `count_frames(construct)` → (frames, animations), the same counted.
 - daemon: `julia --project=. -e 'using Janim; daemon()'` (port 7318), or
   `bin/janim daemon start`. One frame: `bin/janim frame scene.jl <K> out.png`
   (~17 ms warm, cached by (path, scene name, mtime, frame, fps, resolution,
@@ -87,6 +88,11 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   (protocol verb `preview`); Ctrl-C on the client also closes the window.
   `--samples 4` previews with the SAME MSAA a render would use —
   what you see is what `janim render --samples 4` writes.
+- Changing the ENGINE: `julia --project=. test/frame_hashes.jl seal DIR` takes
+  the SHA-256 of every frame of the example scenes (minutes; `--only SUBSTR`
+  for a part), before and after; `compare BEFORE AFTER` names each scene that
+  moved and its first frame. One route at a time: frames agree within a route,
+  not across them.
 
 ## Essential API (exports, Manim style)
 
@@ -99,6 +105,9 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   ConvexHull3D.
   Curves f(x,y)=0: ImplicitFunction(f; x_range, y_range, min_depth=5, max_quads=1500,
   use_smoothing=false) — one subpath per connected piece.
+  A mesh of your own: Surface(points, triangles) (1-based triples; normals, a
+  colour per vertex) or Surface(grid) (a matrix of points). After writing
+  s.points vertex by vertex, mesh_normals!(s), or the light stays the old one.
   Meshes: ThreeDModel("file.obj"; height=3) — a Group, one mesh per MTL material
   (map_Kd → textured, Kd → coloured), lit, depth-tested, centred.
 - Style: set_fill!(m; color, opacity), set_stroke!(m; color, width, opacity).
@@ -107,6 +116,15 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   fill: the legible-label halo, set_backstroke!(TextMobject("x"); width = 8),
   every glyph over every outline. copy, become!/restore! and match_style!
   carry it; set_stroke!(m; behind = false) puts it back on top.
+  Read back: get_fill_color, get_stroke_color (Vec4f, as get_color; hex by
+  color_to_hex), get_fill_opacity, get_stroke_opacity, get_stroke_width — the
+  first point's, and a text or a group answers with its first member that
+  draws.
+- Children: add!, remove!, set_submobjects!(g, list) (reorder),
+  replace_submobject!(g, i, m), insert_submobject!(g, i, m), counted from 1.
+  Never write into g.submobjects: the family and the parents would not know.
+  Points written by hand (m.points[i] = …) need note_changed_data!(m) after:
+  the picture is right without it, the bounding box is not.
 - Transforms: shift!, scale!, rotate!, move_to!, set_width!, flip!,
   apply_points_function!.
 - Relative layout (ALWAYS use this instead of hand-written coordinates):
@@ -114,11 +132,17 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   to_corner!(m, UR), align_to!(m, other, LEFT), arrange!(group, DOWN; buff),
   arrange_in_grid!(group; n_rows, n_cols, buff), center!, set_x!/set_y!,
   match_width!/match_height!/match_color!/match_style!, replace!, surround!.
-- Annotation primitives: Line(a, b; buff, path_arc), Arrow(a, b; buff,
+- Annotation primitives: Line(a, b; buff, path_arc) (`buff` is cut along the
+  arc, the same for either sign of `path_arc`), Arrow(a, b; buff,
   thickness), Dot(p; radius), SmallDot(p) (half a Dot: radius 0.04). `a` and
   `b` may be mobjects: their edges are used. CAREFUL with Dot: it fixes
   fill_color=WHITE itself, so `color=` is swallowed — write
   `Dot(p; fill_color = BLUE)`. GL does the same; only CE honours `color` there.
+- Dashes: DashedVMobject(m; num_dashes=15, positive_space_ratio=0.5) cuts by
+  curve parameter, as GL (dots in a rounded corner, bars on its sides);
+  by_length = true cuts dashes of one arc length (CE's equal_lengths: a closed
+  path's seam falls on a gap, an open one ends on dashes; the subpaths share
+  the dashes by length).
 - Braces: Brace(m, DOWN; buff=0.2, sharpness=2) is ManimCE's brace path (two
   curls, a tip, straight runs that grow with the span; 0.273 deep at any
   span), FILLED by `color` with no outline unless `stroke_width`, and no
@@ -284,6 +308,11 @@ a helper `f(x)` is indistinguishable from a scene by signature.
     over the quadratic Béziers, 3-node Gauss is exact to degree 5, no
     sampling), signed so HOLES subtract, planar in xy, and it throws
     ArgumentError on a shape with no area (a Line, an open arc).
+- What an outline encloses (Janim only, exact on the quadratics, planar):
+  signed_area(m) (counterclockwise positive, holes subtract),
+  winding_number(m, point) (not 0 = inside, the fill's rule: random points in
+  the ink of a letter), flatten(m; tolerance = 1e-3) (one polyline per
+  subpath, for a triangulation or a collision).
 - A point along a path: point_from_proportion(m, α) weighs each curve by its
   chord, quick_point_from_proportion(m, α) splits α equally between curves.
   Identical on a Line/Arc/Circle/regular polygon; 1.5 scene units apart at
@@ -305,6 +334,8 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   VectorizedPoint(p) is a one-point VMobject that measures 1e-6 (never a zero
   to divide by). line_intersection([a, b], [c, d]) takes GL's pairs.
   bezier(points)(t) evaluates over Point3f control points, not only numbers.
+- interp(x, xs, ys) is numpy's np.interp to the bit (numbers or points; flat
+  outside): an envelope is interp(t, (0, 0.4, 2, 2.6), (0, 1, 1, 0)).
 - Curves from a function: ParametricCurve(t -> (x, y, z); t_range=(t0,
   t1, step), discontinuities=[…], use_smoothing=true) — manimgl's sampling,
   t_max always appended, and a discontinuity CUTS the path instead of drawing
@@ -330,6 +361,17 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   NumberPlane), with get_unit_size and complex labels "-1", "0", "i",
   "2i"… (add_coordinate_labels!(plane) adds and returns them; "i" and "-i"
   keep GL 1.7's corner). include_numbers = true is the lighter text labels.
+  Ranges go first or by name (Axes(; x_range = (-3, 3, 1), y_range = …)).
+  include_tip = true ends an axis in an arrow head whose point is at x_max
+  (and drops the tick under it); off by default, as in GL.
+- On a graph: i2gp(ax, x, graph) (= input_to_graph_point) is the point of the
+  DRAWN curve above x (an x it does not reach is an ArgumentError);
+  get_riemann_rectangles(ax, graph; x_range, dx, input_sample_type = :left |
+  :right | :center, colors, negative_color = RED) are ManimGL's, the negative
+  ones hanging from the axis, rects["negative"] / rects["positive"] by sign;
+  get_v_line(ax, point) / get_h_line(ax, point) go to a point of the scene,
+  dashed (line_func = Line for a plain one); get_v_line(ax, x, y) takes
+  coordinates and is plain.
 - Style in one call: set_style!(m; fill_color, fill_opacity,
   stroke_color, stroke_opacity, stroke_width, shading, recurse=true) — what
   you do not name is not touched; fade!(m, 0.5) is set_opacity!(m, 0.5) under
@@ -349,9 +391,31 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   dict: t2c = ["x" => GREEN, "x^2" => RED] leaves the x RED, as GL does.
   LTex/LMathTex/TexText take alignment = raw"\centering" (emitted only when
   asked for, so every other document is byte-identical).
+- Parts by text, as drawn: span(line, "sufficient") is a VGroup of the line's
+  own glyphs for every occurrence of that piece of its string (span(line,
+  "the", 2) the second), on Tex/LTex/LMathTex/TextMobject and DecimalNumber.
+  Nothing is typeset again: spacing and ligatures stay, where isolate/t2c can
+  change them. Glyphs are not characters: spaces draw nothing and through
+  LaTeX ff, fi, fl, ffi, ffl, -- and --- are ONE glyph each, so line[14:24]
+  counted in characters paints the neighbours. The piece is matched as
+  written, commands and `$` included; one that cuts a ligature ("suf") or a
+  construction (\sum without its limits) is an ArgumentError. Through :latex
+  the first call compiles a marked twin once, cached like any formula; :math
+  finds the piece by its run of glyphs and refuses what it cannot tell apart
+  (use via = :latex); :typst refuses. It answers for the text as built, by
+  position, and after become! for the text it became.
 - Parts by key: every glyph of Tex(via=:math)/TextMobject carries its
   character as a key → tex["x"] is a (memoised) VGroup with those x's;
   tex[3], tex[2:4] by index. set_key!/get_keys/find_by_key to label your own.
+- When inside a play: every animation takes time_span = (start, stop) in
+  seconds, ManimGL's: play!(scene, a, FadeIn(b; time_span = (1, 1.5))) keeps b
+  still until 1 s, runs its whole motion (rate_func and lag_ratio inside) by
+  1.5 s and holds the end. It lasts max(run_time, stop). On an
+  AnimationGroup, LaggedStart, LaggedStartMap or Succession the span is the
+  GROUP's. A stop before its start, or a negative time, raises where the
+  animation is built. An animation of your own that writes its own
+  interpolate! honours it only if it takes its α from sub_alpha(a, α, i, n)
+  (1, 1 for the whole mobject), not from a.base.rate_func.
 - Animations: play!(scene, anim; run_time), wait!(scene, t); Transform (with
   path_arc for curved trajectories), FadeIn, FadeOut, ShowCreation/Create,
   AnimationGroup, Succession, LaggedStart, TransformMatchingTex (keys; `match_shapes=true`
@@ -424,8 +488,13 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 - DrawCurvedArrow(start, stop; path_arc, tip_start_scale, tip_reveal_portion,
   arrow kwargs...) — Janim only, neither engine has it. A curved arrow that is
   DRAWN, not scaled: the head rides the leading end at full size along the
-  arc. GrowArrow is GrowFromPoint, so it INFLATES the arrow instead; both are
-  here and they are different animations. It takes the arrow's ARGUMENTS (it
+  arc. GrowArrow is GrowFromPoint, so it INFLATES the arrow instead (both are
+  here and they are different animations); GrowArrow(arrow; along = true)
+  DRAWS an arrow that already exists along its own spine, the head riding the
+  end at its size, and ends on the arrow itself to the bit. A DoubleArrow
+  grows from the middle of its spine to both heads, with or without `along`;
+  a mobject without points of its own (a group of arrows) is an ArgumentError
+  that says what to write. DrawCurvedArrow takes the arrow's ARGUMENTS (it
   rebuilds the partial arrow each frame and a built Arrow does not remember
   its arc), and `play!` registers the mobject it makes. Colour it with
   fill_color: an Arrow is drawn by its fill and `color` sets a stroke of
@@ -462,6 +531,12 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   ("give 2-D points a z first").
 - Text: Tex(formula; via=:math|:latex|:typst, font_size=48), TextMobject(s; font,
   t2c=Dict("word"=>YELLOW, 2:5=>RED), t2w=Dict("word"=>:bold)).
+- Track([(0, a), (2.5, b), (6, c)]) is one motion through all its keys, called
+  with the time: path(t). Numbers or points; it does not brake at each key,
+  never passes one (monotone cubic), rests where two keys in a row are equal
+  and at both ends, and holds the ends outside. The camera path of a
+  narration: add_updater!(scene.frame, f -> move_to!(f, path(scene.t))) with
+  add!(scene, scene.frame). Janim only; the same numbers as Janim.py's.
 - Numbers: DecimalNumber(x; num_decimal_places=2, unit, include_sign,
   edge_to_fix=LEFT, font, t2c, t2w, fill_color, stroke_width, joint_type,
   z_index…) and IntegerMobject(n). set_value!/set_number! rebuild the digits
@@ -714,6 +789,9 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 
 ## Hard rules
 
+- Randomness of a scene: hash01(k1, k2, k3) in [0, 1), a hash of its integer
+  arguments (which star, which coordinate, a seed), the same on every run and
+  machine and in Janim.py; Julia's rand changes between versions.
 - Determinism: no unseeded randomness and no wall-clock time in scenes;
   two renders of the same code produce byte-identical FRAMES (and the same
   mp4 with `encoder_threads = 1`, see above). No driver knob is involved:
@@ -736,6 +814,12 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   `JANIM_HEADLESS=1` means the CPU adapter AND GLFW's Null platform (a
   preview draws but presents nothing), `gpu_info()` is the driver identity,
   and wgpu's errors arrive as `GPUValidationError` / `GPUDeviceLostError`.
+- The video's COLOURS in a player: by default the mp4 (and the ProRes `.mov`)
+  is converted with the BT.601 matrix and carries no tags, and a player takes
+  HD for BT.709: pure green shows as 216. `JANIM_VIDEO_COLOR=bt709` converts
+  with BT.709 and tags the file, so the player shows the frames' colours. Off
+  by default, as in Janim.py, whose switch it is: never join scenes rendered
+  both ways. The frames (render_frame, a PNG) are the same either way.
 - become! IS recursive over the children: a become!(Tex, …) on
   the parent alone would leave the glyphs untouched and FadeIn would not
   fade. When the structures differ it REPLACES the
@@ -756,6 +840,12 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   `turn_animation_into_updater(anim; cycle)` runs it as an updater.
 - Updater + SciML integrator: keep the integrator outside and put `dt > 0 &&`
   before step! (registration calls with dt=0).
+- Many live shapes: a frame sends the GPU only the shapes that changed (1 000
+  turning squares: 7 ms at 720p on an integrated GPU). With `julia -t 4` the
+  engine shares that work among its threads, and so are updaters added with
+  `parallel = true` (they may touch only their own mobject); the frames are
+  the same with any number of threads. Past a few thousand, draw ONE mobject:
+  a DotCloud, a VMobject with many subpaths.
 - Freeze an updater (Ref{Bool}) before a FadeOut of its mobject: one that
   rebuilds from empty or restyles (and an always_redraw) undoes the fade
   every frame, and one that only moves keeps moving while it fades. The
@@ -775,7 +865,8 @@ Each of these looks like a bug and is a decision; each has its way round
 - On the :latex route keys can break LaTeX: isolating `(` inside `\Bigl(`
   or `\left(` is a "Missing delimiter" error (leave those brackets unkeyed),
   and isolating `=` and `+` drops their math spacing ("a = b + c" comes out
-  26 % narrower, 1.886 → 1.403). The :math route keeps the spacing.
+  26 % narrower, 1.886 → 1.403). The :math route keeps the spacing, and
+  span(t, "+") selects a sign of either one and keeps it.
 - TextMobject is ONE line: "\n" has no glyph and leaves a 0.33 em gap with
   a warning; use Paragraph(lines...) or one TextMobject per line.
 - `path_arc` is ONE number for the whole morph (a vector is a TypeError);

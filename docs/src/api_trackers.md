@@ -20,6 +20,15 @@ Public = true
 Private = false
 ```
 
+## Tracks
+
+```@autodocs
+Modules = [Janim]
+Pages = ["core/tracks.jl"]
+Public = true
+Private = false
+```
+
 ## Rate functions
 
 ```@autodocs

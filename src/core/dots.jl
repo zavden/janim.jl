@@ -277,6 +277,13 @@ The first dot's colour, opacity included, as ManimGL's (an empty cloud: the
 colour it was given). The colours of the others are `cloud.rgba`.
 """
 get_color(m::DotCloud) = isempty(m.rgba) ? m.default_fill_rgba : m.rgba[1]
+# a dot is a filled disc without an outline: its fill is its colour, and the
+# outline reads as none, in that colour (Janim.py's readers)
+get_fill_color(m::DotCloud) = get_color(m)
+get_fill_opacity(m::DotCloud) = Float64(get_color(m)[4])
+get_stroke_color(m::DotCloud) = (c = get_color(m); Vec4f(c[1], c[2], c[3], 0))
+get_stroke_opacity(::DotCloud) = 0.0
+get_stroke_width(::DotCloud) = 0.0
 
 """
     set_color_by_gradient!(cloud, colors...; direction = nothing)
@@ -297,8 +304,8 @@ function set_color_by_gradient!(m::DotCloud, colors...; direction = nothing)
         d = SVector{3,Float64}(Point3f(direction))
         (all(isfinite, d) && any(!iszero, d)) || throw(ArgumentError(
             "a gradient direction needs three finite components, not all zero"))
-        d = d / sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3])
-        along = [(Float64(p[1]) * d[1] + Float64(p[2]) * d[2]) + Float64(p[3]) * d[3] for p in m.points]
+        u = d / sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3])
+        along = [(Float64(p[1]) * u[1] + Float64(p[2]) * u[2]) + Float64(p[3]) * u[3] for p in m.points]
         low, high = extrema(along)
         cols = _expand_colors(colors)
         [interpolate_gradient(cols, high > low ? (t - low) / (high - low) : 0.0; by = :channels)

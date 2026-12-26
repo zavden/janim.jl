@@ -102,12 +102,6 @@ An item leaves this file when it is settled.
   dada. Janim.py hace lo mismo que aquí y lo lista como trampa por diseño;
   seguir a GL mueve todas las etiquetas que existen, así que espera una
   decisión en las dos bibliotecas.
-- **Las animaciones no tienen `time_span`.** Las de Janim.py aceptan
-  `time_span=(inicio, fin)` y, desde el 2026-12-05, su `AnimationGroup`, su
-  `Succession` y su `LaggedStartMap` lo respetan como ManimGL master
-  (`b44ba3d4`); Janim.jl no tiene esa palabra clave (da `MethodError`).
-  Añadirla es una funcionalidad aparte, con el reloj del grupo mapeado por el
-  intervalo.
 - **Dos diferencias pequeñas que la ronda de 2026-12 dejó entre las gemelas.**
   `plot!(ax, graph, f)` sin `x_range` vuelve a muestrear entre la primera y la
   última x de la propia gráfica, leídas de sus puntos, así que un trazado hecho
@@ -129,11 +123,12 @@ An item leaves this file when it is settled.
 
 ## Testing and release
 
-- **No test suite ships with the repository.** The release was verified with
-  session harnesses: per-frame SHA-256 of every example and demo at 640×360
-  and 10 fps, before and after each port (`history/2026-10/LINUX.md`, §6).
-  Turn that into a `test/` suite with per-route reference hashes, and run it
-  on the three platforms.
+- **El repositorio no trae huellas de referencia.** `test/runtests.jl` es la
+  suite, y `test/frame_hashes.jl` saca el SHA-256 de cada fotograma de las 126
+  escenas de ejemplo (640×360 a 10 fps) y compara dos sellos de una misma
+  ruta, antes y después de un cambio, como se verificó la versión
+  (`history/2026-10/LINUX.md`, §6). Falta un juego de huellas de referencia por
+  ruta con el que comparar una copia limpia, y pasarlo en las tres plataformas.
 - **Not in the General registry.** Installation is a clone plus
   `Pkg.instantiate()`; using Janim from another environment needs `] dev`.
   Registering needs the `[compat]` review above and a decision on the

@@ -437,6 +437,7 @@ function _draw_list!(rv::GPURenderVM, mobs, cam_u)
         end
         _flush_run!(rv, run, cam_u); key = nothing   # a run never crosses a root
     end
+    _send_staged!(rv)
     cache.pass % _SWEEP_EVERY == 0 && _sweep_cache!(rv)
     return rv
 end

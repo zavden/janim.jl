@@ -101,11 +101,6 @@ An item leaves this file when it is settled.
   `shift_onto_screen`), and ManimCE beside it in the given direction. Janim.py
   does the same as here and lists it as a trap by design; following GL moves
   every existing label, so it waits for a decision in both libraries.
-- **No `time_span` on animations.** Janim.py's animations take
-  `time_span=(start, end)`, and since 2026-12-05 its `AnimationGroup`,
-  `Succession` and `LaggedStartMap` honour it as ManimGL master does
-  (`b44ba3d4`); Janim.jl has no such keyword (a `MethodError`). Adding it is a
-  feature of its own, with the group's clock mapped through the span.
 - **Two small differences the 2026-12 round left between the twins.**
   `plot!(ax, graph, f)` without an `x_range` re-samples over the graph's own
   first and last x, read from its points, so a path drawn by hand keeps its
@@ -126,11 +121,13 @@ An item leaves this file when it is settled.
 
 ## Testing and release
 
-- **No test suite ships with the repository.** The release was verified with
-  session harnesses: per-frame SHA-256 of every example and demo at 640×360
-  and 10 fps, before and after each port (`history/2026-10/LINUX.md`, §6).
-  Turn that into a `test/` suite with per-route reference hashes, and run it
-  on the three platforms.
+- **No reference hashes ship with the repository.** `test/runtests.jl` is the
+  suite, and `test/frame_hashes.jl` takes the SHA-256 of every frame of the
+  126 example scenes (640×360 at 10 fps) and compares two seals of one route,
+  before and after a change, as the release was verified
+  (`history/2026-10/LINUX.md`, §6). What is missing is a set of reference
+  hashes per route to compare a clean checkout with, and a run on the three
+  platforms.
 - **Not in the General registry.** Installation is a clone plus
   `Pkg.instantiate()`; using Janim from another environment needs `] dev`.
   Registering needs the `[compat]` review above and a decision on the

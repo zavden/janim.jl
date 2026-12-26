@@ -42,6 +42,16 @@ different GPU the native route's bytes differ BY DESIGN while the picture stays
 the same. The WINDOW SYSTEM, on the other hand, is not part of the bytes: under
 one driver an X11 process and a Wayland process render the same frame.
 
+`test/frame_hashes.jl` takes the hashes of every example scene (640×360 at
+10 fps), so a change to the engine can be checked frame by frame. Seal, change,
+seal again and compare; it names the scenes that moved and their first frame:
+
+```
+julia --project=. test/frame_hashes.jl seal before
+julia --project=. test/frame_hashes.jl seal after
+julia --project=. test/frame_hashes.jl compare before after
+```
+
 ### The WebGPU backend
 
 The renderer is WebGPU, and the only one: `backend()` reports `:wgpu`, and
@@ -242,6 +252,26 @@ Muxed into the mp4 at the end, so the VIDEO stays byte-deterministic.
 
 [`codec_report`](@ref), or `janim codecs`, says what this ffmpeg build can do.
 `crf` (lower is better, 23 by default) and `preset` are x264's usual dials.
+
+## The colours a player shows
+
+By default the video is what it has always been: converted to YUV with the
+BT.601 matrix and with no colour tags in the file. A player takes untagged HD
+video for BT.709 and shifts the colours: pure green (0, 255, 0) is shown as
+(0, 216, 0), the red (252, 98, 85) as (255, 112, 81). The FRAMES are right —
+[`render_frame`](@ref) and a PNG show them.
+
+```
+JANIM_VIDEO_COLOR=bt709 janim render scene.jl
+```
+
+converts with the BT.709 matrix and tags the file, and a player shows the
+frames' colours to a level or two. It is Janim.py's switch, with the same name
+and the same default, and every video reads it: the mp4, the ProRes `.mov` of
+`transparent = true`, the segments of `-j`. The CLI hands it to the daemon with
+each render; a daemon started with it applies it to the renders that do not say.
+Render a whole video one way or the other: scenes made both ways do not join,
+in either engine.
 
 ## Reference
 
