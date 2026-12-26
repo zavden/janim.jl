@@ -90,7 +90,7 @@ glyph travels and its extra partner emerges from nothing where the target
 needs one, instead of one glyph splitting into two that travel. `padding =
 :visible` keeps the copies visible.
 """
-function align_data!(a::VMobject, b::VMobject; padding::Symbol = :invisible)
+function align_data!(@nospecialize(a::VMobject), @nospecialize(b::VMobject); padding::Symbol = :invisible)
     _check_padding(padding)
     _align_family!(a, b, padding)
     fa, fb = get_family(a), get_family(b)
@@ -114,10 +114,10 @@ families are padded — a type of your own with the four-line contract never
 sees the keyword.
 """
 _align_pair!(a::Mobject, b::Mobject, ::Symbol) = align_data!(a, b)
-_align_pair!(a::VMobject, b::VMobject, padding::Symbol) = align_data!(a, b; padding)
+_align_pair!(@nospecialize(a::VMobject), @nospecialize(b::VMobject), padding::Symbol) = align_data!(a, b; padding)
 
 "Align the two trees level by level (GL's `align_family`): equalise this pair's child count, then recurse into the paired children."
-function _align_family!(a::VMobject, b::VMobject, padding::Symbol)
+function _align_family!(@nospecialize(a::VMobject), @nospecialize(b::VMobject), padding::Symbol)
     na, nb = length(a.submobjects), length(b.submobjects)
     if na != nb
         _add_n_more_submobjects!(a, max(0, nb - na), padding)
@@ -234,7 +234,7 @@ Leaves both with the SAME number of points without deforming them
 curves into the shorter one of each pair, and fills unpaired subpaths with a
 collapsed point (see the note on unpaired subpaths below).
 """
-function align_points!(m1::VMobject, m2::VMobject)
+function align_points!(@nospecialize(m1::VMobject), @nospecialize(m2::VMobject))
     # Deliberate departure from Manim: GL's shortcut only compares the
     # NUMBER of points — if two mobjects agree on the total but differ in the
     # subpath structure (e.g. 9+1+33 vs 33+1+9), the lerp pairs them wrongly
@@ -312,16 +312,22 @@ function interpolate!(m::VMobject, m1::VMobject, m2::VMobject, alpha::Real)
         m.stroke_width .= src.stroke_width
         m.fill_gradient = src.fill_gradient
     else
-        @inbounds for i in 1:n
-            m.points[i] = m1.points[i] + a * (m2.points[i] - m1.points[i])
-            m.stroke_rgba[i] = m1.stroke_rgba[i] + a * (m2.stroke_rgba[i] - m1.stroke_rgba[i])
-            m.fill_rgba[i] = m1.fill_rgba[i] + a * (m2.fill_rgba[i] - m1.fill_rgba[i])
-            m.stroke_width[i] = m1.stroke_width[i] + a * (m2.stroke_width[i] - m1.stroke_width[i])
-        end
+        _lerp_rows!(m.points, m1.points, m2.points, a, n)
+        _lerp_rows!(m.stroke_rgba, m1.stroke_rgba, m2.stroke_rgba, a, n)
+        _lerp_rows!(m.fill_rgba, m1.fill_rgba, m2.fill_rgba, a, n)
+        _lerp_rows!(m.stroke_width, m1.stroke_width, m2.stroke_width, a, n)
     end
     _expire_subpath_cuts!(m)
     refresh_bounding_box!(m)
     return m
+end
+
+"The first `n` rows between two arrays of them."
+function _lerp_rows!(out::Vector{T}, from::Vector{T}, to::Vector{T}, a::Float32, n::Int) where {T}
+    @inbounds for i in 1:n
+        out[i] = from[i] + a * (to[i] - from[i])
+    end
+    return out
 end
 
 """
@@ -369,7 +375,7 @@ style, the gradient, the joint type and the keys. What stays: the z-index
 (`set_z_index!(m, get_z_index(other))` if you want the source's), the
 updaters, and the flags (`depth_test`, `fixed_in_frame`, `shading`).
 """
-function become!(m::VMobject, other::VMobject)
+function become!(@nospecialize(m::VMobject), @nospecialize(other::VMobject))
     if length(m.submobjects) == length(other.submobjects)
         for (a, b) in zip(m.submobjects, other.submobjects)
             a isa VMobject && b isa VMobject && become!(a, b)

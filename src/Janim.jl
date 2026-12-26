@@ -477,6 +477,26 @@ using PrecompileTools
         # the first formula pays JIT + font loading (3.6 s measured) — let
         # precompilation pay it, not the user
         Tex(raw"x^2 + \frac{1}{2}")
+        # what almost every scene plays first: a formula written, a text and a
+        # shape brought in, moved, turned into others and taken away (a
+        # Timeline: no GPU, no video)
+        let tl = Timeline(fps = 4), f = Tex(raw"a^2 + b = \frac{1}{2}"), c = set_fill!(Circle(; color = BLUE); opacity = 0.5),
+            t = try
+                TextMobject("text"; size = 0.4)
+            catch                             # no DejaVu Sans on this machine: installing must not need it
+                Square()
+            end
+            play!(tl, Write(f), FadeIn(t; shift = UP), ShowCreation(c); run_time = 0.5)
+            play!(tl, animate(f, (scale!, 1.3), (shift!, UP)), animate(t, (set_opacity!, 0.5)), animate(c, (shift!, RIGHT));
+                  run_time = 0.5)
+            play!(tl, Transform(f, Tex("x + 1")), FadeOut(t; shift = DOWN), GrowFromCenter(Arrow()),
+                  LaggedStart(FadeIn(Dot()), FadeIn(Line())); run_time = 0.5)
+            foreach(expanded_data, get_family(f))
+        end
+        # The faces opened above are FreeType pointers of THIS process: saved in
+        # the image they would be read by the next one, a segfault at its first
+        # text.
+        empty!(_FONT_CACHE)
     end
 end
 
@@ -490,11 +510,9 @@ end
 # on a build machine.
 #
 # Only concrete signatures are listed. The scene-building entries
-# (`render_frame`, `Scene`) specialise on the user's own `construct` closure
-# and cannot be precompiled for a type that does not exist yet — but almost
-# nothing hangs off that specialisation: the expensive tree is reached
-# through `_draw_frame!(::Scene)`, whose argument types are the same for
-# every scene in the world.
+# (`render_frame`, `Scene`) take the user's own `construct`, a type that does
+# not exist yet: they do not specialise on it (`@nospecialize`), so one
+# compiled copy serves every scene.
 #
 # The list is the WebGPU renderer's: `GPURenderVM`, `FramePipeline`,
 # `camera_uniforms(cam; flip_y = false)` because that is what `draw_scene!`
@@ -513,22 +531,31 @@ let ok = 0, tried = 0
     add(draw_scene!, (GPURenderVM, Vector{Mobject}, Camera))
     add(camera_uniforms, (Camera,))
 
-    # …and the handful that DO see the shape. The tag is a type
-    # parameter (`VMobject{:Circle}`) so that `interpolate(::Circle, ::Square)`
-    # can be a method — real dispatch, and worth it. The bill it quietly runs
-    # up is here: anything taking a VMobject is compiled once PER SHAPE, so a
-    # scene with a Square pays again for what the Circle already compiled.
-    # What a frame does to every member (`_sync_mirror!`, `_expand!` and what
-    # they call) says `@nospecialize` and is compiled once; these two are left.
+    # …and the handful that DO see the shape. The tag is a type parameter
+    # (`VMobject{:Circle}`) so that `interpolate(::Circle, ::Square)` can be a
+    # method — real dispatch, and worth it. The bill it quietly runs up is that
+    # anything taking a VMobject is compiled once PER SHAPE. What runs per
+    # mobject and per frame is worth it, a copy for each shape the engine has:
+    # one for all would read the fields through the runtime, at twice the time.
+    # What runs once per animation, or when a family changes (`align_points!`,
+    # `become!`, `_add_children!`…), says `@nospecialize`, and one copy serves
+    # every shape, yours included.
     for tag in (:Circle, :Square, :Rectangle, :Line, :Arrow, :Dot, :Polygon,
                 :RegularPolygon, :Triangle, :Ellipse, :Arc, :ArcBetweenPoints,
                 :Annulus, :AnnularSector, :Sector, :RoundedRectangle, :Star,
-                :Elbow, :Angle, :VGroup, :Tex, :TextMobject, :SVGMobject,
-                :TracedPath, :Matrix, :Table)
+                :Elbow, :Angle, :VGroup, :Tex, :TextMobject, :Glyph, :SVGMobject,
+                :TracedPath, :Matrix, :Table, :Brace, :DashedLine, :VMobject)
         V = VMobject{tag}
         add(_draw_family, (V,))          # what _draw_list! walks
-        add(active_fill_gradient, (V,))
+        add(get_family, (V,))
+        add(has_updaters, (V,))
+        add(get_bounding_box, (V,))
+        add(refresh_bounding_box!, (V,))
+        add(set_points!, (V, Vector{Point3f}))
+        add(interpolate!, (V, V, V, Float64))
+        add(pointwise_become_partial!, (V, V, Int, Float64))
     end
+    add(active_fill_gradient, (VMobject,))
 
     # The walk and the records take the camera's uniform bundle, whose type
     # is long and would rot the moment a field moves. So COMPUTE it instead
@@ -604,6 +631,16 @@ let ok = 0, tried = 0
     # loading and naming it here would drag VideoIO back into the image.
     add(close_pipeline!, (FramePipeline,))
     add(enqueue!, (FramePipeline,))
+    # The doors, one copy each for every `construct`, with the keywords scenes
+    # are usually called with (each set of keywords is a type of its own).
+    let fps = 30, resolution = (1280, 720), png = "", output = ""
+        for kw in ((;), (; png), (; resolution, png), (; fps, resolution), (; fps, resolution, png))
+            add(Core.kwcall, (typeof(kw), typeof(render_frame), Function, Float64))
+        end
+        for kw in ((; output), (; output, fps), (; output, fps, resolution))
+            add(Core.kwcall, (typeof(kw), Type{Scene}, Function))
+        end
+    end
 
     global const _PRECOMPILE_LOOP = (; ok, tried)
 end

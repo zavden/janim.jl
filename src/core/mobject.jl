@@ -118,7 +118,7 @@ function _gradient_alpha_scale(g::FillGradient, rows::Vector{Vec4f})
 end
 
 "The spec, or nothing when the rows have diverged from their baked state."
-function active_fill_gradient(m)
+function active_fill_gradient(@nospecialize(m))
     g = getfield(m, :fill_gradient)
     g === nothing && return nothing
     g = g::FillGradient
@@ -388,7 +388,7 @@ end
 # (`m["key"]`) and the `(:parts, key)` tuples of `get_parts_by_tex`; the range
 # memos (`m[1:2]`, a Vector{Int}) and the table memos (`:rows`, `:columns`)
 # do not depend on keys and keep their identity.
-function _expire_key_memos_above!(m::Mobject, seen = IdDict{Mobject,Nothing}())
+function _expire_key_memos_above!(@nospecialize(m::Mobject), seen = IdDict{Mobject,Nothing}())
     for p in _parents(m)
         haskey(seen, p) && continue
         seen[p] = nothing
@@ -748,7 +748,7 @@ keep the `a, h, a` layout consistent for you. The count it leaves must be odd
 (or zero), as [`set_points!`](@ref) asks: after an anchor, points come in
 (handle, anchor) pairs.
 """
-function append_points!(m::VMobject, pts)
+function append_points!(@nospecialize(m::VMobject), pts)
     rows = _point_rows(pts)
     n = length(m.points)
     _check_path_count(n + length(rows))
@@ -1007,7 +1007,7 @@ _parents(m::Mobject) =
     _has_tree_links(m) ? (getfield(m, :parents)::Vector{Mobject}) : Mobject[]
 _typename(m::Mobject) = m isa VMobject ? string(tag(m)) : string(nameof(typeof(m)))
 
-function note_changed_family!(m::VMobject)
+function note_changed_family!(@nospecialize(m::VMobject))
     m.family = nothing
     m.draw_family = nothing
     # the key memo indexes the family: if the family changes, it expires. The
@@ -1052,7 +1052,7 @@ is enforced at the only door, BEFORE anything is hooked — the check is the
 child's own (cached) family, which is also why sharing stays legal: a child
 under two parents never puts a parent inside its own subtree.
 """
-function _assert_not_in_family(parent::Mobject, child::Mobject)
+function _assert_not_in_family(@nospecialize(parent::Mobject), @nospecialize(child::Mobject))
     child === parent && throw(ArgumentError(
         "a mobject cannot contain itself — " *
         "did you mean add!(m, copy(other)) or a fresh VGroup?"))
@@ -1095,7 +1095,7 @@ children by position, as in ManimGL.
 """
 add!(m::VMobject, mobs::Mobject...) = _add_children!(m, mobs)
 
-function _add_children!(m::Mobject, mobs)
+function _add_children!(@nospecialize(m::Mobject), @nospecialize(mobs))
     # validate EVERYTHING before touching anything: a failed add! must not
     # push the child and THEN die on `mob.parents`
     for mob in mobs
@@ -1139,7 +1139,7 @@ The mobject itself survives — this unlinks, it does not destroy — so you can
 """
 remove!(m::VMobject, mobs::Mobject...) = _remove_children!(m, mobs)
 
-function _remove_children!(m::Mobject, mobs)
+function _remove_children!(@nospecialize(m::Mobject), @nospecialize(mobs))
     subs = m.submobjects
     for mob in mobs
         filter!(x -> x !== mob, subs)

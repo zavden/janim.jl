@@ -62,7 +62,7 @@ stroke with width 0, but ours are entitled to hide it with alpha 0 — a `Tex`
 glyph is born `stroke_opacity=0`, and without this the border half would draw
 nothing at all.
 """
-function _borrowed_outline(m::VMobject, width::Real, color)
+function _borrowed_outline(@nospecialize(m::VMobject), width::Real, color)
     colours = [(sub isa VMobject && has_points(sub)) ? get_color(sub) : nothing
                for sub in get_family(m)]
     o = copy(m)
@@ -76,7 +76,7 @@ function _borrowed_outline(m::VMobject, width::Real, color)
 end
 
 "Adopt `src`'s style ROW BY ROW (no flattening: per-point style survives)."
-function _adopt_style!(dst::VMobject, src::VMobject)
+function _adopt_style!(@nospecialize(dst::VMobject), @nospecialize(src::VMobject))
     dst.stroke_rgba .= src.stroke_rgba
     dst.fill_rgba .= src.fill_rgba
     dst.stroke_width .= src.stroke_width

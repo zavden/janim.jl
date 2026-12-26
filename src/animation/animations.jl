@@ -131,13 +131,16 @@ sub_alpha(a::Animation, alpha::Real, i::Int, n::Int) = sub_alpha(a.base, alpha, 
 const _sub_alpha = sub_alpha           # internal alias
 
 "Paired families, checked for compatible trees (as ManimGL demands)."
-function _families(mobs::Mobject...)
-    fams = map(get_family, mobs)
+function _families(@nospecialize(mobs::Mobject...))
+    fams = Vector{Mobject}[get_family(m) for m in mobs]
     n = length(fams[1])
     all(f -> length(f) == n, fams) || throw(ArgumentError(
         "the families do not match ($(join(length.(fams), " vs ")) members) — " *
         "both mobjects must have the same tree of children"))
-    return [Tuple(f[i] for f in fams) for i in 1:n]
+    # typed: left to itself the list is of tuples of these very shapes, a type
+    # per combination to compile
+    length(fams) == 2 && return NTuple{2,Mobject}[(fams[1][i], fams[2][i]) for i in 1:n]
+    return NTuple{3,Mobject}[(fams[1][i], fams[2][i], fams[3][i]) for i in 1:n]
 end
 
 """
@@ -344,7 +347,7 @@ closed form lands ~1e-7 off its own endpoints, whereas `interpolate!` copies
 the ends literally precisely so animations END on their targets. A curved path
 must not give that up.
 """
-function _apply_path_arc!(sub, from, to, alpha::Real, arc::Real, axis::Point3f)
+function _apply_path_arc!(@nospecialize(sub), @nospecialize(from), @nospecialize(to), alpha::Real, arc::Real, axis::Point3f)
     abs(arc) < _STRAIGHT_PATH_THRESHOLD && return
     (alpha == 0 || alpha == 1) && return
     (sub isa VMobject && from isa VMobject && to isa VMobject) || return
@@ -618,8 +621,8 @@ size, rate windows, remover-ness — stayed correct. `TransformMatchingTex`
 composes over copies and `TypeWithCursor` over two different mobjects, which
 is why they are safe.
 """
-function AnimationGroup(anims::Animation...; lag_ratio::Real = 0.0,
-                        run_time::Real = -1.0, kw...)
+Base.@nospecializeinfer function AnimationGroup(@nospecialize(anims::Animation...); lag_ratio::Real = 0.0,
+                                                run_time::Real = -1.0, kw...)
     awt = Tuple{Animation,Float64,Float64}[]
     t = 0.0
     for a in anims
@@ -631,7 +634,7 @@ function AnimationGroup(anims::Animation...; lag_ratio::Real = 0.0,
     rt = run_time < 0 ? met : Float64(run_time)
     # VGroup only when every member is vector geometry; a group that has to
     # hold a ValueTracker or a CameraFrame needs the heterogeneous Group.
-    mobs = [mobject_of(a) for a in anims]
+    mobs = Mobject[mobject_of(a) for a in anims]
     group = all(m -> m isa VMobject, mobs) ? VGroup(mobs...) : Group(mobs...)
     AnimationGroup(AnimBase(; mobject = group, run_time = rt,
                             lag_ratio = Float64(lag_ratio), kw...),
@@ -788,7 +791,7 @@ Put on `stage` the mobjects of `anim`'s leaves that it does not hold yet
 ([`_leaf_animations`](@ref), through ManimGL's guard `_add_animated!`). `play!`
 calls it for the animation it plays, and a `Succession` for each later turn.
 """
-_stage_animated!(stage, anim::Animation) =
+_stage_animated!(stage, @nospecialize(anim::Animation)) =
     _add_animated!(stage, (mobject_of(leaf) for leaf in _leaf_animations(anim)))
 
 """
@@ -810,7 +813,7 @@ itself: the leaves' mobjects of an animation whose `drawn_with` is set, with
 that anchor. Of a `Succession` only the first turn is looked at, as
 `_leaf_animations` does: each later turn shows its own when it begins.
 """
-function _companions(anim::Animation)
+function _companions(@nospecialize(anim::Animation))
     found = Tuple{Mobject,Any}[]
     known = IdDict{Mobject,Nothing}()
     pending = Animation[anim]

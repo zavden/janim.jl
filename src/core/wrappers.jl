@@ -209,7 +209,7 @@ _stage_children(m::Mobject) =
 _stage_children(w::_Wrapper) = _inner(w).submobjects
 
 "Every mobject in `mobs` and their families, keyed by identity (looked up, never iterated)."
-function _family_set(mobs)
+function _family_set(@nospecialize(mobs))
     gone = IdDict{Mobject,Nothing}()
     for m in mobs
         gone[m] = nothing
@@ -297,7 +297,7 @@ function _add_animated!(stage, mobs)
     # absent, so `play!` would re-add it and `add!` would move it to the top.
     seen = IdDict{Mobject,Nothing}()
     roots = IdDict{Mobject,Nothing}()
-    _see!(d, m) = (d[m] = nothing; for x in get_family(m); d[x] = nothing; end; d)
+    _see!(d, @nospecialize(m)) = (d[m] = nothing; for x in get_family(m); d[x] = nothing; end; d)
     for r in _stage_list(stage)
         _see!(seen, r)
         roots[r] = nothing
@@ -343,10 +343,10 @@ would never run. A group with a new member that has points is added as well,
 and `play!` asks again once the animation has begun, so a view that `begin!`
 padded (a `Transform`'s `align_data!`) is drawn.
 """
-function _shown_through_parents(m::Mobject, seen::IdDict{Mobject,Nothing},
+function _shown_through_parents(@nospecialize(m::Mobject), seen::IdDict{Mobject,Nothing},
                                 roots::IdDict{Mobject,Nothing})
     drawn = false
-    for member in Iterators.flatten(((m,), get_family(m)))
+    for member in Iterators.flatten((Mobject[m], get_family(m)))
         if haskey(seen, member)
             haskey(roots, member) && return false
             drawn |= _has_own_points(member)
@@ -370,7 +370,7 @@ puts it on top. Shared by `Scene` and `Timeline`; the compositor's layers are
 NOT touched, because under a composition the roots are only what `play!`
 registers and the drawing lives in the layers.
 """
-function _add_gl!(list::Vector{Mobject}, mobs)
+function _add_gl!(list::Vector{Mobject}, @nospecialize(mobs))
     _remove_from_list!(list, _family_set(mobs))
     listed = IdDict{Mobject,Nothing}(m => nothing for m in list)   # O(1), not a scan per push
     for m in mobs                      # by identity: GL appends the tuple as

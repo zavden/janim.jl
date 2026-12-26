@@ -255,7 +255,7 @@ _open_pipeline(rv::GPURenderVM, path::String; fps::Int = 60, crf::Int = 23, pres
                encoder_threads::Union{Nothing,Int} = nothing, transparent::Bool = false) =
     FramePipeline(rv.gpu, rv.target, path; fps, crf, preset, encoder_threads, transparent)
 
-function Scene(f::Function; kw...)
+function Scene(@nospecialize(f::Function); kw...)
     scene = Scene(; kw...)
     try
         f(scene)
@@ -279,7 +279,7 @@ their content, because there the roots are just what `play!` registers.
 
 `recurse = false` appends if absent and leaves every group whole.
 """
-function add!(scene::Scene, mobs::Mobject...; recurse::Bool = true)
+Base.@nospecializeinfer function add!(scene::Scene, @nospecialize(mobs::Mobject...); recurse::Bool = true)
     isempty(mobs) && return scene
     if !recurse
         for m in mobs
@@ -323,7 +323,7 @@ leaves that list too, precomps included — what a `FadeOut` fades is gone,
 wherever it lived. With `recurse = false` only the roots named leave, no
 group is ungrouped and no layer is touched.
 """
-function remove!(scene::Scene, mobs::Mobject...; recurse::Bool = true)
+Base.@nospecializeinfer function remove!(scene::Scene, @nospecialize(mobs::Mobject...); recurse::Bool = true)
     isempty(mobs) && return scene
     if !recurse
         filter!(x -> !any(m -> m === x, mobs), scene.mobjects)
@@ -473,7 +473,7 @@ is placed — what the scene adds is still drawn only when a layer holds it,
 and a scene that files its additions in layers itself has placed it already.
 With no layer to put it in, a warning names the `play!` line.
 """
-function _show_companions!(scene::Scene, anim::Animation)
+function _show_companions!(scene::Scene, @nospecialize(anim::Animation))
     scene.composition === nothing && return scene
     pairs = _companions(anim)
     isempty(pairs) && return scene
@@ -914,7 +914,7 @@ ManimGL. For several animations that should share T between
 them, keeping their relative windows, group them yourself:
 `play!(scene, AnimationGroup(a, b; run_time = T))`.
 """
-function play!(scene::Scene, anims::Animation...; run_time = nothing)
+Base.@nospecializeinfer function play!(scene::Scene, @nospecialize(anims::Animation...); run_time = nothing)
     isempty(anims) && throw(ArgumentError(
         "play! without animations — did you mean wait!(scene, seconds)?"))
     # BEFORE the skip branch, so `--from label` and `-n X,Y` compose —
@@ -1127,7 +1127,7 @@ every frame except the one containing `t` (interpolation and updaters do run:
 determinism). Returns the 3×W×H image; with `png=` it also writes it. A `t`
 beyond the end gives the final state.
 """
-function render_frame(construct::Function, t_target::Real;
+function render_frame(@nospecialize(construct::Function), t_target::Real;
                       fps::Int = 30, resolution::Tuple{Int,Int} = (854, 480),
                       png::Union{Nothing,String} = nothing,
                       transparent::Bool = false, samples::Int = 0)
@@ -1171,7 +1171,7 @@ pick meaningful frames to look at.
 `Scene`, which opens a GPU context on construction — the Mesa line you may
 see is that. On a shared GPU, do not run it beside a timing measurement.
 """
-function animation_map(construct::Function; fps::Int = 30,
+function animation_map(@nospecialize(construct::Function); fps::Int = 30,
                        resolution::Tuple{Int,Int} = (854, 480))
     scene = Scene(; fps, resolution)
     scene.capture_t = 1.0e9          # beyond any end: simulate all, draw nothing
@@ -1420,7 +1420,7 @@ end
 _hex(c) = "#" * join(string.(round.(Int, 255 .* (c[1], c[2], c[3])), base = 16, pad = 2)) *
           @sprintf(" α%.2f", c[4])
 
-function _describe(io::IO, m::VMobject, level::Int)
+function _describe(io::IO, @nospecialize(m::VMobject), level::Int)
     b = get_bounding_box(m)
     print(io, "  "^level, "- ", tag(m), " · ", get_num_points(m), " points")
     if has_points(m)

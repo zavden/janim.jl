@@ -43,7 +43,7 @@ GL's subpath cut (vectorized_mobject.py:496): if there are already points, it
 appends [last_anchor, point] — that first point is the handle pinned on the
 previous anchor that get_subpaths() will detect as the end of a path.
 """
-function start_new_path!(m::VMobject, point)
+function start_new_path!(@nospecialize(m::VMobject), point)
     if has_points(m)
         append_points!(m, (m.points[end], Point3f(point)))
     else
@@ -179,7 +179,7 @@ function _subpath_end_indices(points::Vector{Point3f})
 end
 
 "The subpaths as views over `points` (no copying)."
-function get_subpaths(m::VMobject)
+function get_subpaths(@nospecialize(m::VMobject))
     has_points(m) || return SubArray{Point3f,1}[]
     ends = get_subpath_end_indices(m)
     starts = [1; ends[1:end-1] .+ 2]
