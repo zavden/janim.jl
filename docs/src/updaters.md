@@ -134,6 +134,22 @@ play!(scene, animate(x.tracker, (set_value!, 10.0)); run_time = 3)
 add!(scene, square, AnimatedBoundary(square; cycle_rate = 1.0))
 ```
 
+## A value that passes through its keys
+
+A camera that goes by four places, a dial that follows the words of the
+narration: with one eased animation per leg it brakes at every stop. A
+[`Track`](@ref) is one motion through all of them, called with the time:
+
+```julia
+eye = Track([(0, ORIGIN), (2.5, 4RIGHT), (6, 4RIGHT + 2UP), (8, 4RIGHT + 2UP)])
+add_updater!(scene.frame, f -> move_to!(f, eye(scene.t)))
+add!(scene, scene.frame)                  # the frame's updaters run once it is on stage
+```
+
+It never passes a key (no overshoot between two values), rests where two keys in
+a row are equal, as between 6 and 8 here, and holds its ends outside them. The
+values are numbers or points.
+
 ## `always_redraw`
 
 When something is easier to REBUILD than to update, rebuild it:

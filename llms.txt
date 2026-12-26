@@ -526,6 +526,12 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   ("give 2-D points a z first").
 - Text: Tex(formula; via=:math|:latex|:typst, font_size=48), TextMobject(s; font,
   t2c=Dict("word"=>YELLOW, 2:5=>RED), t2w=Dict("word"=>:bold)).
+- Track([(0, a), (2.5, b), (6, c)]) is one motion through all its keys, called
+  with the time: path(t). Numbers or points; it does not brake at each key,
+  never passes one (monotone cubic), rests where two keys in a row are equal
+  and at both ends, and holds the ends outside. The camera path of a
+  narration: add_updater!(scene.frame, f -> move_to!(f, path(scene.t))) with
+  add!(scene, scene.frame). Janim only; the same numbers as Janim.py's.
 - Numbers: DecimalNumber(x; num_decimal_places=2, unit, include_sign,
   edge_to_fix=LEFT, font, t2c, t2w, fill_color, stroke_width, joint_type,
   z_index…) and IntegerMobject(n). set_value!/set_number! rebuild the digits
