@@ -243,6 +243,25 @@ Muxed into the mp4 at the end, so the VIDEO stays byte-deterministic.
 [`codec_report`](@ref), or `janim codecs`, says what this ffmpeg build can do.
 `crf` (lower is better, 23 by default) and `preset` are x264's usual dials.
 
+## The colours a player shows
+
+By default the video is what it has always been: converted to YUV with the
+BT.601 matrix and with no colour tags in the file. A player takes untagged HD
+video for BT.709 and shifts the colours: pure green (0, 255, 0) is shown as
+(0, 216, 0), the red (252, 98, 85) as (255, 112, 81). The FRAMES are right —
+[`render_frame`](@ref) and a PNG show them.
+
+```
+JANIM_VIDEO_COLOR=bt709 janim render scene.jl
+```
+
+converts with the BT.709 matrix and tags the file, and a player shows the
+frames' colours to a level or two. It is Janim.py's switch, with the same name
+and the same default, and every video reads it: the mp4, the ProRes `.mov` of
+`transparent = true`, the segments of `-j`. (The daemon reads the environment
+it was started with.) Render a whole video one way or the other: scenes made
+both ways do not join, in either engine.
+
 ## Reference
 
 [`Scene`](@ref) · [`render_frame`](@ref) · [`render_segment`](@ref) ·

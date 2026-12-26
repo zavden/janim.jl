@@ -809,6 +809,12 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   `JANIM_HEADLESS=1` means the CPU adapter AND GLFW's Null platform (a
   preview draws but presents nothing), `gpu_info()` is the driver identity,
   and wgpu's errors arrive as `GPUValidationError` / `GPUDeviceLostError`.
+- The video's COLOURS in a player: by default the mp4 (and the ProRes `.mov`)
+  is converted with the BT.601 matrix and carries no tags, and a player takes
+  HD for BT.709: pure green shows as 216. `JANIM_VIDEO_COLOR=bt709` converts
+  with BT.709 and tags the file, so the player shows the frames' colours. Off
+  by default, as in Janim.py, whose switch it is: never join scenes rendered
+  both ways. The frames (render_frame, a PNG) are the same either way.
 - become! IS recursive over the children: a become!(Tex, …) on
   the parent alone would leave the glyphs untouched and FadeIn would not
   fade. When the structures differ it REPLACES the
