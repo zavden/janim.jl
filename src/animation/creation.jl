@@ -229,8 +229,249 @@ GrowFromCenter(m::Mobject; kw...) = GrowFromPoint(m, get_center(m); kw...)
 GrowFromEdge(m::Mobject, edge; kw...) =
     GrowFromPoint(m, get_bounding_box_point(m, Point3f(edge)); kw...)
 
-"An arrow that grows from its tail, tip and all — `GrowFromPoint` at `get_start`."
-GrowArrow(m::Mobject; kw...) = GrowFromPoint(m, get_start(m); kw...)
+# ── an arrow drawn along its own spine ──────────────────────────────────────
+#
+# `Arrow` is one closed contour and keeps none of its arguments, and the ones
+# it was built with go stale when it is scaled, turned or mirrored. So the
+# spine — the circle or the line in the middle of the shaft — is read back
+# from the points, once, when the animation begins, and each frame builds the
+# contour of the first stretch of it. The arithmetic is Janim.py's
+# (`arrow_spine`, `arrow_points_along`), in the same order.
+
+const _Vec2 = SVector{2,Float64}
+_dot2(a::_Vec2, b::_Vec2) = a[1] * b[1] + a[2] * b[2]
+_cross2(a::_Vec2, b::_Vec2) = a[1] * b[2] - a[2] * b[1]
+_norm2(a::_Vec2) = sqrt(_dot2(a, a))
+
+"The centre of the circle through three points of the plane; `nothing` when they are in line."
+function _circle_centre(a::_Vec2, b::_Vec2, c::_Vec2)
+    d = 2 * (a[1] * (b[2] - c[2]) + b[1] * (c[2] - a[2]) + c[1] * (a[2] - b[2]))
+    abs(d) < 1e-12 && return nothing
+    x = (_dot2(a, a) * (b[2] - c[2]) + _dot2(b, b) * (c[2] - a[2]) + _dot2(c, c) * (a[2] - b[2])) / d
+    y = (_dot2(a, a) * (c[1] - b[1]) + _dot2(b, b) * (a[1] - c[1]) + _dot2(c, c) * (b[1] - a[1])) / d
+    return _Vec2(x, y)
+end
+
+"The shaft and the tip of a flat [`Arrow`](@ref), as `_arrow_spine` reads them off its contour."
+struct _ArrowSpine
+    m::Int                          # points of each side of the shaft
+    z::Float64                      # the plane it lies in
+    centre::Union{Nothing,_Vec2}    # of the shaft's circle; `nothing` for a straight one
+    radius::Float64
+    angle::Float64                  # where the start sits on that circle
+    turn::Float64                   # +1 counterclockwise, −1 clockwise
+    start::_Vec2
+    along::_Vec2                    # a straight shaft's direction…
+    out::_Vec2                      # …and the side its first run of points is on
+    half::Float64                   # half the width, signed towards that side
+    width::Float64
+    shaft::Float64                  # its length, without the tip
+    tip::NTuple{3,_Vec2}            # corner, apex, corner, in the neck's axes (along, out)
+    tip_length::Float64
+end
+
+"""
+    _arrow_spine(m) → _ArrowSpine or nothing
+
+The spine of a filled arrow, read from its points as they are now.
+
+The contour `Arrow` builds is one side of the shaft from the start to the tip
+(m points), a corner of the tip, the apex, the other corner, and the other side
+back (m points), closed: 2m + 9 points, m = 17 curved and 3 straight. `nothing`
+for any other path, for an arrow tilted out of the screen's plane, and for one
+stretched in a single direction, whose shaft is no longer an arc of a circle:
+those can only be scaled.
+"""
+function _arrow_spine(m::VMobject)
+    n = get_num_points(m)
+    side = (n - 9) ÷ 2
+    (n < 15 || 2side + 9 != n || iseven(side)) && return nothing
+    low = reduce((a, b) -> min.(a, b), m.points)
+    high = reduce((a, b) -> max.(a, b), m.points)
+    size = norm(SVector{3,Float64}(high) - SVector{3,Float64}(low))
+    size < 1e-9 && return nothing
+    Float64(high[3]) - Float64(low[3]) > 1e-6 * max(size, 1.0) && return nothing
+
+    p = [_Vec2(q[1], q[2]) for q in m.points]
+    first_side = view(p, 1:side)                       # start → neck
+    second_side = view(p, side+8:2side+7)              # neck → start
+    start = 0.5 * (first_side[1] + second_side[side])
+    neck = 0.5 * (first_side[side] + second_side[1])
+    width = _norm2(first_side[1] - second_side[side])
+    middle = (side + 1) ÷ 2
+    c1 = _circle_centre(first_side[1], first_side[middle], first_side[side])
+    c2 = _circle_centre(second_side[1], second_side[middle], second_side[side])
+    if c1 !== nothing && c2 !== nothing && _norm2(first_side[1] - c1) < 1e3 * size
+        centre = 0.5 * (c1 + c2)
+        mean_radius(pts) = sum(i -> _norm2(pts[i] - centre), 1:2:side) / middle
+        r1, r2 = mean_radius(first_side), mean_radius(second_side)
+        sweep = 0.0                                    # anchor by anchor: it may pass half a turn
+        for i in 3:2:side
+            a, b = first_side[i-2] - centre, first_side[i] - centre
+            sweep += atan(_cross2(a, b), _dot2(a, b))
+        end
+        radius = 0.5 * (r1 + r2)
+        (radius < 1e-9 || abs(sweep) < 1e-9) && return nothing
+        turn = sweep > 0 ? 1.0 : -1.0
+        out = (neck - centre) / max(_norm2(neck - centre), 1e-12)
+        along = turn * _Vec2(-out[2], out[1])
+        half, shaft = 0.5 * (r1 - r2), radius * abs(sweep)
+        angle = atan(start[2] - centre[2], start[1] - centre[1])
+    else
+        shaft = _norm2(neck - start)
+        (shaft < 1e-9 || width < 1e-12) && return nothing
+        centre, radius, angle, turn = nothing, 0.0, 0.0, 0.0
+        along = (neck - start) / shaft
+        out = (first_side[1] - second_side[side]) / width
+        half = 0.5 * width
+    end
+    in_neck_axes(q) = _Vec2(_dot2(q - neck, along), _dot2(q - neck, out))
+    tip = (in_neck_axes(p[side+2]), in_neck_axes(p[side+4]), in_neck_axes(p[side+6]))
+    tip_length = tip[2][1]
+    tip_length < 1e-9 && return nothing
+    z = sum(q -> Float64(q[3]), m.points) / n
+    spine = _ArrowSpine(side, z, centre, radius, angle, turn, start, along, out,
+                        half, width, shaft, tip, tip_length)
+    # not the arc (or the line) it was built as: it can only be scaled
+    gap = maximum(maximum(abs, SVector{3,Float64}(a) - SVector{3,Float64}(b))
+                  for (a, b) in zip(_arrow_points_along(spine, 1.0), m.points))
+    return gap > 1e-4 * max(size, 1.0) ? nothing : spine
+end
+
+"""
+    _arrow_points_along(spine, α) → Vector{Point3f}
+
+The contour of the arrow drawn up to the fraction `α` of its spine (shaft and
+tip): the shaft is the first stretch of the finished one, on the same circle,
+and the tip sits on its end. A short stage is thinner and its tip smaller in
+the proportions [`Arrow`](@ref) gives a short arrow — the two factory caps —
+and the caps give way where the finished arrow passes them, so `α = 1` is the
+arrow's own contour.
+"""
+function _arrow_points_along(s::_ArrowSpine, α::Real)
+    width_cap, tip_cap = 0.1, 0.5         # Arrow's max_width_ and max_tip_length_to_length_ratio
+    m, whole = s.m, s.shaft + s.tip_length
+    len = α * whole
+    w = min(1.0, max(width_cap, s.width / whole) * len / s.width)
+    k = min(w, max(tip_cap, s.tip_length / whole) * len / s.tip_length)
+    shaft = len - k * s.tip_length
+    pts = Vector{_Vec2}(undef, 2m + 9)
+    if s.centre === nothing
+        along, out = s.along, s.out
+        for i in 0:m-1
+            q = s.start + (shaft * (i / (m - 1))) * along
+            pts[i+1] = q + (w * s.half) * out
+            pts[2m+7-i] = q - (w * s.half) * out
+        end
+        neck = s.start + shaft * along
+    else
+        sweep = s.turn * shaft / s.radius
+        ray = _Vec2(0, 0)
+        for i in 0:m-1
+            a = s.angle + sweep * (i / (m - 1))
+            ray = _Vec2(cos(a), sin(a))
+            # the handles of an arc in quadratic pieces sit off the circle
+            bulge = isodd(i) ? 1 / cos(sweep / (m - 1)) : 1.0
+            pts[i+1] = s.centre + ((s.radius + w * s.half) * bulge) * ray
+            pts[2m+7-i] = s.centre + ((s.radius - w * s.half) * bulge) * ray
+        end
+        out, along = ray, s.turn * _Vec2(-ray[2], ray[1])
+        neck = s.centre + s.radius * out
+    end
+    c1, apex, c2 = map(q -> neck + k * (q[1] * along + q[2] * out), s.tip)
+    pts[m+1], pts[m+2] = 0.5 * (pts[m] + c1), c1
+    pts[m+3], pts[m+4] = 0.5 * (c1 + apex), apex
+    pts[m+5], pts[m+6] = 0.5 * (apex + c2), c2
+    pts[m+7] = 0.5 * (c2 + pts[m+8])
+    pts[2m+8], pts[2m+9] = 0.5 * (pts[2m+7] + pts[1]), pts[1]
+    return [Point3f(q[1], q[2], s.z) for q in pts]
+end
+
+"""
+The two arrows of a [`DoubleArrow`](@ref) that is still one: a group with no
+points of its own and two arrows out of the same point. `nothing` otherwise —
+after `become!` or a `Transform` into one arrow the root holds the points.
+"""
+function _double_halves(m::Mobject)
+    m isa VMobject && !has_points(m) && length(m.submobjects) == 2 || return nothing
+    a, b = m.submobjects
+    a isa Arrow && b isa Arrow && has_points(a) && has_points(b) || return nothing
+    return maximum(abs, get_start(a) - get_start(b)) <= 1f-4 ? (a, b) : nothing
+end
+
+# `GrowArrow(m; along = true)`: the Transform of GrowFromPoint, whose colours
+# and members it is, with the points of every arrow redrawn on its spine after
+# each step. The two share ONE base, so the clock is read once.
+mutable struct _GrowArrowAlong <: Animation
+    base::AnimBase
+    grow::Transform
+    spines::Vector{Union{Nothing,_ArrowSpine}}      # one per pair of `grow`
+end
+
+function begin!(g::_GrowArrowAlong)
+    # read before the start state (the arrow shrunk onto its start) replaces the points
+    spines = IdDict{Mobject,Union{Nothing,_ArrowSpine}}()
+    for arrow in something(_double_halves(g.base.mobject), (g.base.mobject,))
+        spines[arrow] = _arrow_spine(arrow)
+    end
+    begin!(g.grow)
+    g.spines = [get(spines, pair[1], nothing) for pair in g.grow.pairs]
+    interpolate!(g, 0.0)
+    return g
+end
+
+function interpolate!(g::_GrowArrowAlong, alpha::Real)
+    interpolate!(g.grow, alpha)
+    n = length(g.spines)
+    for (i, spine) in enumerate(g.spines)
+        spine === nothing && continue
+        a = _sub_alpha(g.base, alpha, i, n)
+        # at 1 the Transform has copied the arrow's own points
+        a == 1 || set_points!(g.grow.pairs[i][1], _arrow_points_along(spine, max(a, 1e-3)))
+    end
+    return g
+end
+
+"""
+    GrowArrow(arrow; along = false, kw...)
+
+An arrow that grows from its tail, tip and all: [`GrowFromPoint`](@ref) at
+`get_start`, as ManimGL's. A [`DoubleArrow`](@ref) (and a
+[`CurvedDoubleArrow`](@ref)) grows from the middle of its spine towards both
+tips.
+
+A curved arrow scaled from a point swells as a whole. `along = true` draws it
+along its own spine instead: every frame the shaft is the first stretch of the
+finished shaft and the tip rides its end, at full size once the arrow is two
+tips long.
+
+```julia
+play!(scene, GrowArrow(CurvedArrow(2 * LEFT, 2 * RIGHT); along = true))
+```
+
+The spine is read from the arrow's points when the animation begins, so an
+arrow that was moved, turned, scaled or mirrored after it was built is drawn
+right, and the play ends on the arrow itself, to the bit. An arrow whose shaft
+is no longer an arc or a line (stretched in one direction, tilted out of the
+screen) is scaled, as without `along`. `path_arc` bends the paths of a
+scaling, so it does not go with `along`.
+
+[`DrawCurvedArrow`](@ref) is the same gesture for an arrow that does not exist
+yet: it takes the arrow's arguments and builds it.
+"""
+function GrowArrow(m::Mobject; along::Bool = false, kw...)
+    halves = _double_halves(m)
+    point = halves !== nothing ? get_start(halves[1]) :
+            m isa VMobject && has_points(m) ? get_start(m) : throw(ArgumentError(
+        "GrowArrow grows one arrow from its start, and this " *
+        "$(m isa VMobject ? tag(m) : nameof(typeof(m))) has no points of its own. For a " *
+        "group: LaggedStart((GrowArrow(a) for a in group)...) or GrowFromPoint(group, point)"))
+    along || return GrowFromPoint(m, point; kw...)
+    iszero(get(kw, :path_arc, 0)) || throw(ArgumentError(
+        "GrowArrow(along = true) draws the arrow on its own spine: path_arc does not apply"))
+    grow = GrowFromPoint(m, point; kw...)
+    return _GrowArrowAlong(grow.base, grow, Union{Nothing,_ArrowSpine}[])
+end
 
 """
     DrawCurvedArrow(start, stop; path_arc=TAU/4, tip_start_scale=0.5,
@@ -249,7 +490,8 @@ play!(scene, DrawCurvedArrow(3 * LEFT, 3 * RIGHT; path_arc = TAU / 4,
 `GrowArrow` is manim's and manim's is `GrowFromPoint`: the arrow is a shrunk
 copy of itself that inflates, head and all. On a straight arrow that reads
 fine; on a curved one it reads as a bent shape swelling rather than as an
-arrow going somewhere. Both are here and they are different animations.
+arrow going somewhere. Both are here and they are different animations. For an
+arrow you already have, `GrowArrow(arrow; along = true)` draws it.
 
 Neither reference engine has this. They have `CurvedArrow` as a mobject and no
 animation for it.
