@@ -160,9 +160,9 @@ function get_arc_length(m::VMobject; n_sample_points::Union{Nothing,Int} = nothi
     return inner + (outer - inner) / 3
 end
 
-"Line's closed formula: chord × (arc/chord) — exact for a circular arc."
+"Line's closed formula: chord × (arc/chord) — exact for a circular arc, bent either way."
 _arc_length_from_chord(chord::Real, path_arc::Real) =
-    path_arc > 0 ? chord * path_arc / (2 * sin(path_arc / 2)) : Float64(chord)
+    path_arc != 0 ? chord * path_arc / (2 * sin(path_arc / 2)) : Float64(chord)
 
 """
     add_arc_to!(m, point, angle; n_components=nothing, threshold=1e-3)
@@ -392,6 +392,8 @@ function set_points_by_ends!(m::VMobject, start, stop; buff::Real = 0.0,
     if buff > 0
         # Line's closed formula (exact for an arc), not the generic estimate:
         # it is the one GL uses here and where the trim lands depends on it.
+        # GL reads a NEGATIVE arc as its chord and trims it more; here
+        # path_arc = -x is the mirror of path_arc = x, as in ManimCE.
         len = _arc_length_from_chord(norm(Point3f(stop) - Point3f(start)), path_arc)
         if len > 0
             alpha = min(buff / len, 0.5)
@@ -405,7 +407,8 @@ end
     Line(start=LEFT, stop=RIGHT; buff=0, path_arc=0, kw...)
 
 Segment between two points (or between two mobjects: it uses the borders
-facing each other). `buff` leaves air at the ends; `path_arc` curves it.
+facing each other). `buff` leaves air at the ends, cut along the line;
+`path_arc` curves it, to one side or, negative, to the other.
 """
 const Line = VMobject{:Line}
 

@@ -114,7 +114,8 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   to_corner!(m, UR), align_to!(m, other, LEFT), arrange!(group, DOWN; buff),
   arrange_in_grid!(group; n_rows, n_cols, buff), center!, set_x!/set_y!,
   match_width!/match_height!/match_color!/match_style!, replace!, surround!.
-- Annotation primitives: Line(a, b; buff, path_arc), Arrow(a, b; buff,
+- Annotation primitives: Line(a, b; buff, path_arc) (`buff` is cut along the
+  arc, the same for either sign of `path_arc`), Arrow(a, b; buff,
   thickness), Dot(p; radius), SmallDot(p) (half a Dot: radius 0.04). `a` and
   `b` may be mobjects: their edges are used. CAREFUL with Dot: it fixes
   fill_color=WHITE itself, so `color=` is swallowed — write

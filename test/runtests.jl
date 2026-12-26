@@ -57,6 +57,7 @@ end
 
 include("test_partial_tips.jl")
 include("test_brace.jl")
+include("test_line_negative_arc_buff.jl")
 include("test_wiggle.jl")
 include("test_code.jl")
 include("test_composed_animations.jl")
