@@ -129,7 +129,7 @@ scene anyway, we restore the snapshot: re-adding it later shows the real
 thing. The last drawn frame is unaffected — `finish!` runs after it.
 """
 function finish!(d::DrawBorderThenFill)
-    interpolate!(d, d.base.final_alpha)
+    interpolate!(d, _closing_alpha(d.base))
     if is_remover(d) && d.base.starting_mobject !== nothing
         become!(d.base.mobject, d.base.starting_mobject)
     end
@@ -235,7 +235,7 @@ GrowArrow(m::Mobject; kw...) = GrowFromPoint(m, get_start(m); kw...)
 """
     DrawCurvedArrow(start, stop; path_arc=TAU/4, tip_start_scale=0.5,
                     tip_reveal_portion=0.3, run_time, rate_func, lag_ratio,
-                    remover, arrow keywords...)
+                    remover, time_span, arrow keywords...)
 
 A curved arrow that is DRAWN instead of scaled: the shaft traces its own final
 path, and the head rides the leading end at full size, tangent to the curve.
@@ -294,6 +294,7 @@ function DrawCurvedArrow(start, stop; path_arc::Real = TAU / 4,
                          tip_reveal_portion::Real = 0.3,
                          run_time::Real = 1.0, rate_func::Function = smooth,
                          lag_ratio::Real = 0.0, remover::Bool = false,
+                         time_span = nothing,
                          buff::Real = MED_SMALL_BUFF, thickness::Real = 3.0,
                          tip_width_ratio::Real = 5, tip_angle::Real = PI / 3,
                          max_tip_length_to_length_ratio::Real = 0.5,
@@ -351,7 +352,7 @@ function DrawCurvedArrow(start, stop; path_arc::Real = TAU / 4,
                          kw...))
         return m
     end
-    return UpdateFromAlphaFunc(arrow, draw; run_time, rate_func, lag_ratio, remover)
+    return UpdateFromAlphaFunc(arrow, draw; run_time, rate_func, lag_ratio, remover, time_span)
 end
 
 """
@@ -408,7 +409,7 @@ UpdateFromAlphaFunc(m::Mobject, f; kw...) =
 begin!(u::UpdateFromAlphaFunc) = (interpolate!(u, 0.0); u)
 
 function interpolate!(u::UpdateFromAlphaFunc, alpha::Real)
-    u.func(u.base.mobject, u.base.rate_func(clamp(alpha, 0, 1)))
+    u.func(u.base.mobject, _sub_alpha(u.base, alpha, 1, 1))
     return u
 end
 

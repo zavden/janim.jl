@@ -32,6 +32,7 @@ unit of address**, one scene per file, and the function must be called
 | `class S(Scene): def construct(self):` | `function construct(scene)` |
 | `self.play(a, b)` | `play!(scene, a, b)` |
 | `self.play(a, run_time=2, rate_func=linear)` | `play!(scene, a; run_time = 2)` — `rate_func` on the ANIMATION |
+| `FadeIn(m, time_span=(1, 2))` (GL) | `FadeIn(m; time_span = (1, 2))` — on any animation, or on a group of them |
 | `self.wait(2)` | `wait!(scene, 2)` |
 | `self.add(m)` / `self.remove(m)` | `add!(scene, m)` / `remove!(scene, m)` |
 | `m.set_fill(BLUE, opacity=0.5)` | `set_fill!(m; color = BLUE, opacity = 0.5)` |

@@ -101,11 +101,6 @@ An item leaves this file when it is settled.
   `shift_onto_screen`), and ManimCE beside it in the given direction. Janim.py
   does the same as here and lists it as a trap by design; following GL moves
   every existing label, so it waits for a decision in both libraries.
-- **No `time_span` on animations.** Janim.py's animations take
-  `time_span=(start, end)`, and since 2026-12-05 its `AnimationGroup`,
-  `Succession` and `LaggedStartMap` honour it as ManimGL master does
-  (`b44ba3d4`); Janim.jl has no such keyword (a `MethodError`). Adding it is a
-  feature of its own, with the group's clock mapped through the span.
 - **Two small differences the 2026-12 round left between the twins.**
   `plot!(ax, graph, f)` without an `x_range` re-samples over the graph's own
   first and last x, read from its points, so a path drawn by hand keeps its

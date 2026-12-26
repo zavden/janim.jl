@@ -230,7 +230,8 @@ underscore. Add it to the scene yourself before playing, and use
 Manim CE's.
 """
 function TypeWithCursor(text::VMobject, cursor::Mobject; run_time::Real = -1,
-                        time_per_char::Real = 0.06, buff::Real = 0.1, kw...)
+                        time_per_char::Real = 0.06, buff::Real = 0.1,
+                        time_span = nothing, kw...)
     n = length(text)
     n > 0 || throw(ArgumentError("that mobject has no glyphs to type"))
     rt = run_time < 0 ? max(0.5, n * Float64(time_per_char)) : Float64(run_time)
@@ -243,5 +244,6 @@ function TypeWithCursor(text::VMobject, cursor::Mobject; run_time::Real = -1,
         return c
     end
     follow = UpdateFromAlphaFunc(cursor, chase; run_time = rt, rate_func = linear)
-    return AnimationGroup(typing, follow; run_time = rt)
+    # the span is the pair's: on `typing` alone, the cursor would run ahead
+    return AnimationGroup(typing, follow; run_time = rt, time_span)
 end

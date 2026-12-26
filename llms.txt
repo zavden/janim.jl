@@ -352,6 +352,15 @@ a helper `f(x)` is indistinguishable from a scene by signature.
 - Parts by key: every glyph of Tex(via=:math)/TextMobject carries its
   character as a key → tex["x"] is a (memoised) VGroup with those x's;
   tex[3], tex[2:4] by index. set_key!/get_keys/find_by_key to label your own.
+- When inside a play: every animation takes time_span = (start, stop) in
+  seconds, ManimGL's: play!(scene, a, FadeIn(b; time_span = (1, 1.5))) keeps b
+  still until 1 s, runs its whole motion (rate_func and lag_ratio inside) by
+  1.5 s and holds the end. It lasts max(run_time, stop). On an
+  AnimationGroup, LaggedStart, LaggedStartMap or Succession the span is the
+  GROUP's. A stop before its start, or a negative time, raises where the
+  animation is built. An animation of your own that writes its own
+  interpolate! honours it only if it takes its α from sub_alpha(a, α, i, n)
+  (1, 1 for the whole mobject), not from a.base.rate_func.
 - Animations: play!(scene, anim; run_time), wait!(scene, t); Transform (with
   path_arc for curved trajectories), FadeIn, FadeOut, ShowCreation/Create,
   AnimationGroup, Succession, LaggedStart, TransformMatchingTex (keys; `match_shapes=true`

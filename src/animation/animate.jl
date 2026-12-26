@@ -316,7 +316,7 @@ begin!(m::MoveAlongPath) = (m.base.starting_mobject = copy(m.base.mobject);
                             interpolate!(m, 0.0); m)
 
 function interpolate!(m::MoveAlongPath, alpha::Real)
-    p = quick_point_from_proportion(m.path, m.base.rate_func(clamp(alpha, 0, 1)))
+    p = quick_point_from_proportion(m.path, _sub_alpha(m.base, alpha, 1, 1))
     move_to!(m.base.mobject, p)
     return m
 end
