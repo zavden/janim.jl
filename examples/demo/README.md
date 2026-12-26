@@ -1,6 +1,6 @@
 # demo/ — things Janim does that Manim cannot
 
-Twelve short scenes (9–23 s, 1280×720) for demonstration: each is built
+Thirteen short scenes (9–23 s, 1280×720) for demonstration: each is built
 around ONE capability that neither ManimCE nor ManimGL has — the layer
 compositor and everything built on it (masks, blend modes, effects, a
 camera per layer), plus SciML physics inside an updater and a cloud of
@@ -59,6 +59,7 @@ until 2026-12 it was cut at 63 px, slightly narrower, with a
 | 10 | `10_motion_blur.jl` | **Motion blur** (`motion_blur = 8, shutter = 0.5`) as it would be written: state advances between sub-exposures, so the wheel, orbits and camera sweep blur along their actual trajectories. Does not render: see above. | 9 s |
 | 11 | `11_chase_camera.jl` | **Chase and minimap**: a comet on a trefoil knot with the main camera orbiting, a CHASE camera driven by an updater (what requires a `ZoomedScene` in CE), and an overhead minimap in a square window; the HUD stays put with `fix_in_frame!`. `examples/scenes/12_chase_camera.jl` with ten more seconds of flight. | 22 s |
 | 12 | `12_motion_blur.jl` | **Motion blur**, the “Welcome to JANIM” title variation (`motion_blur = 8, shutter = 0.5`). Does not render: see above. | — |
+| 13 | `13_four_baubles.jl` | **A ray tracer as a layer effect** of its own: four mirror balls that touch, and a ×500 zoom into the fractal their reflections make. No mesh, no texture. | 13 s |
 
 ## What it takes to make them look right (and why)
 
