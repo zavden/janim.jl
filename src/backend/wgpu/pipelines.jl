@@ -230,9 +230,11 @@ function _vertex_layouts(kind::Symbol)
     else
         error("no vertex layout for kind $kind")
     end
-    layouts = [WGPUVertexBufferLayout(step, UInt64(strides[k]), length(attrs[k]),
-                                      isempty(attrs[k]) ? Ptr{WGPUVertexAttribute}(C_NULL) : pointer(attrs[k]))
-               for k in eachindex(attrs)]
+    layouts = let attrs = attrs, strides = strides, step = step      # assigned per branch: captured as they are, not boxed
+        [WGPUVertexBufferLayout(step, UInt64(strides[k]), length(attrs[k]),
+                                isempty(attrs[k]) ? Ptr{WGPUVertexAttribute}(C_NULL) : pointer(attrs[k]))
+         for k in eachindex(attrs)]
+    end
     return attrs, layouts
 end
 

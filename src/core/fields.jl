@@ -100,22 +100,31 @@ fixed-step RK4. `f` is pointwise: an NTuple in, an indexable out. No
 adaptive solver and no dependency: the result is judged against the CLOSED
 FORM, and GL's own RK45 spread is the fairness bar.
 """
-function ode_solution_points(f, state0::NTuple{D,Float64}, time::Real;
-                              dt::Real = 0.01) where {D}
+function ode_solution_points(f::F, state0::NTuple{D,Float64}, time::Real;
+                              dt::Real = 0.01) where {F,D}
     n = max(ceil(Int, time / dt), 1)       # arange(0, time, dt) length
     out = Vector{NTuple{D,Float64}}(undef, n)
-    s = state0
-    out[1] = s
+    out[1] = state0
     h = Float64(dt)
     for k in 2:n
-        k1 = f(s)
-        k2 = f(ntuple(i -> s[i] + h / 2 * k1[i], D))
-        k3 = f(ntuple(i -> s[i] + h / 2 * k2[i], D))
-        k4 = f(ntuple(i -> s[i] + h * k3[i], D))
-        s = ntuple(i -> s[i] + h / 6 * (k1[i] + 2k2[i] + 2k3[i] + k4[i]), D)
-        out[k] = s
+        out[k] = _rk4_step(f, out[k-1], h)
     end
     return out
+end
+
+"""
+One classic RK4 step of size `h` from the state `s`. A function of its own,
+not the body of the loop: a loop that reassigned `s` under the closures below
+would keep it in a box, without its type, and run 80 times slower.
+(`f::F`: a function that is only handed on is not specialised on unless its
+type is a parameter.)
+"""
+function _rk4_step(f::F, s::NTuple{D,Float64}, h::Float64) where {F,D}
+    k1 = f(s)
+    k2 = f(ntuple(i -> s[i] + h / 2 * k1[i], Val(D)))
+    k3 = f(ntuple(i -> s[i] + h / 2 * k2[i], Val(D)))
+    k4 = f(ntuple(i -> s[i] + h * k3[i], Val(D)))
+    return ntuple(i -> s[i] + h / 6 * (k1[i] + 2k2[i] + 2k3[i] + k4[i]), Val(D))
 end
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -320,7 +329,8 @@ function StreamLines(func, coordinate_system;
     counter = 0
     for rep in 1:n_repeats, c in base_coords
         counter += 1
-        seed = ntuple(i -> c[i] + nf * _hash01(jitter_seed, counter, i), D)
+        k = counter                        # the closure's own: capturing `counter` would box it
+        seed = ntuple(i -> c[i] + nf * _hash01(jitter_seed, k, i), D)
         sol = ode_solution_points(func, seed, solution_time; dt)
         line = VMobject()
         set_points_smoothly!(line, [Point3f(_c2p(cs, s)) for s in sol])

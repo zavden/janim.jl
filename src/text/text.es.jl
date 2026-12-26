@@ -49,9 +49,10 @@ function _add_glyph!(m::VMobject, font::FTFont, glyph_id::Integer, trans::F) whe
     for c in 1:o.n_contours
         last_i = Int(ends[c]) + 1
         n = last_i - first_i + 1
-        pnt(k) = trans(pts[first_i-1+mod1(k, n)].x / upem,
-                       pts[first_i-1+mod1(k, n)].y / upem)
-        tg(k) = Int(tags[first_i-1+mod1(k, n)]) & 3
+        before = first_i - 1                           # what the closures see of `first_i`, unboxed
+        pnt(k) = trans(pts[before+mod1(k, n)].x / upem,
+                       pts[before+mod1(k, n)].y / upem)
+        tg(k) = Int(tags[before+mod1(k, n)]) & 3
 
         k0 = findfirst(k -> tg(k) & 1 == 1, 1:n)
         start = k0 === nothing ? (pnt(1) + pnt(2)) / 2 : pnt(k0)

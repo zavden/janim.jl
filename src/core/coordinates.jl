@@ -518,12 +518,11 @@ function _set_arrow_points!(m::VMobject, start::Point3f, stop::Point3f, buff, pa
         len - buff, thickness, tip_width_ratio, tip_angle,
         max_tip_length_to_length_ratio, max_width_to_length_ratio)
 
-    R = 0.0
+    R = path_arc == 0 ? 0.0 : len / 2 / sin(path_arc / 2)
     if path_arc == 0
         start = start + Float32(buff) * unit
         stop = stop - Float32(buff) * unit
     else
-        R = len / 2 / sin(path_arc / 2)
         mid = Point3f(0.5 * (start + stop))
         centre = mid + rotate_vector(Point3f(0.5 * v), PI / 2) / tan(path_arc / 2)
         start = centre + rotate_vector(start - centre, buff / R)

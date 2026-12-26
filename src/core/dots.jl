@@ -297,8 +297,8 @@ function set_color_by_gradient!(m::DotCloud, colors...; direction = nothing)
         d = SVector{3,Float64}(Point3f(direction))
         (all(isfinite, d) && any(!iszero, d)) || throw(ArgumentError(
             "a gradient direction needs three finite components, not all zero"))
-        d = d / sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3])
-        along = [(Float64(p[1]) * d[1] + Float64(p[2]) * d[2]) + Float64(p[3]) * d[3] for p in m.points]
+        u = d / sqrt(d[1] * d[1] + d[2] * d[2] + d[3] * d[3])
+        along = [(Float64(p[1]) * u[1] + Float64(p[2]) * u[2]) + Float64(p[3]) * u[3] for p in m.points]
         low, high = extrema(along)
         cols = _expand_colors(colors)
         [interpolate_gradient(cols, high > low ? (t - low) / (high - low) : 0.0; by = :channels)

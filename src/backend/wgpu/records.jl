@@ -477,13 +477,8 @@ function _run_record!(rv::GPURenderVM, run::Vector{VMobject}, grad)
         return _build_record(rv, run, grad, zeros(Int, length(run)))
     end
     head = _sync_mirror!(cache, run[1])
-    rec = nothing
-    for r in head.runs
-        if _same_members(r.members, run)
-            rec = r
-            break
-        end
-    end
+    slot = findfirst(r -> _same_members(r.members, run), head.runs)
+    rec = slot === nothing ? nothing : head.runs[slot]
     rebuild = rec === nothing || rec.grad !== grad
     if !rebuild
         for (i, m) in enumerate(run)
@@ -500,7 +495,6 @@ function _run_record!(rv::GPURenderVM, run::Vector{VMobject}, grad)
             push!(head.runs, rec)
         else
             _release!(rv, rec)
-            slot = findfirst(r -> r === rec, head.runs)
             rec = _build_record(rv, run, grad, gens)
             head.runs[slot] = rec
         end
