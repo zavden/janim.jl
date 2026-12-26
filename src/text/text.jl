@@ -1531,9 +1531,9 @@ ffl, -- and --- as ONE glyph each. A piece that starts or ends inside a ligature
 would change what LaTeX draws, and is an error that says so. The first call on a
 formula through LaTeX compiles a twin of its source with the piece marked,
 cached like any formula. Through `:math` the piece is found by its own run of
-glyphs, and when there are not as many runs as times it is written (the «b» of
-`\\sqrt{a^2+b^2}`) `span` refuses and names `via = :latex`; `:typst` has no
-labels to ask.
+glyphs, and when there are not as many runs as times it is written (the «ab» of
+`ab + a^b`, written once and drawn alike twice) `span` refuses and names
+`via = :latex`; `:typst` has no labels to ask.
 
 Like `m[3:8]`, it answers for the text as it was built, by position: a morph
 changes what the glyphs draw and not what `span` calls them, and a text that
