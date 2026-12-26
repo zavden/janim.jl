@@ -118,9 +118,31 @@ Ask, rather than remember:
 ```julia
 get_color(m)          # the fill's if it is visible, the stroke's otherwise
 get_opacity(m)
+get_fill_color(m)     # each of the two by name, shown or not…
+get_stroke_color(m)
+get_fill_opacity(m)   # …and get_stroke_opacity(m), get_stroke_width(m)
 get_num_points(m)
 has_points(m)         # false for a group: it has children, not points
 ```
+
+The colours are `Vec4f` (red, green, blue, alpha), which every `color =` takes;
+`color_to_hex(get_fill_color(m))` is the hex both Manims answer with.
+
+### Writing the points by hand
+
+`m.points` is a `Vector{Point3f}`, and an updater that moves thousands of them
+may write into it. Then it has to say so:
+
+```julia
+for i in eachindex(m.points)
+    m.points[i] = f(m.points[i])
+end
+note_changed_data!(m)
+```
+
+The picture is right either way; what [`note_changed_data!`](@ref) refreshes is
+what `m` remembers about its points, first of all the bounding box that
+`next_to!` and `get_center` read. Every verb of Janim does it by itself.
 
 ### The factory style, and the updater trap
 
@@ -145,7 +167,15 @@ them, and children know their parents, so invalidation travels upwards.
 g = VGroup(a, b, c)
 add!(g, d)
 get_family(g)          # g first, then every descendant, depth first
+
+insert_submobject!(g, 1, e)            # under all the others: 1 is the first child
+replace_submobject!(g, 2, f)           # f where the second one was
+set_submobjects!(g, reverse(g.submobjects))    # the same children in another order
 ```
+
+Those three are the way to reorder children. Writing into `g.submobjects`
+itself moves nothing else: the family, the boxes and the parents stay as they
+were.
 
 [`get_family`](@ref) is what almost everything walks: a transform, a fade, a
 bounding box, the renderer. It is cached, and any change in the subtree

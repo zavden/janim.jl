@@ -42,7 +42,7 @@ abstract type CoordinateObject <: Mobject end
                line_to_number_direction=DOWN, line_to_number_buff=0.25,
                num_decimal_places=0, numbers_to_exclude=Float64[],
                big_tick_numbers=Float64[], longer_tick_multiple=1.5,
-               label_size=0.4)
+               label_size=0.4, include_tip=false, tip_config=(width=0.25, length=0.25))
 
 A number line: the axis, its ticks and (optionally) its numbers.
 
@@ -54,6 +54,11 @@ times the usual size — the landmarks you want the eye to find. Empty by
 default, which is manimlib's default too, so an axis you do not ask about
 looks exactly as it always did. [`UnitInterval`](@ref) is the preset that uses
 it.
+
+`include_tip = true` ends the line in an arrow head, ManimGL's keyword, which
+the axes take too: `Axes(…; include_tip = true)`. The point of the head sits on
+`x_max`, where the line ended, and the tick (and the number) that would lie
+under it is left out, as in ManimGL and ManimCE.
 """
 mutable struct NumberLine <: CoordinateObject
     # Concrete field types: `VMobject` written bare is a UnionAll, so a field
@@ -71,6 +76,9 @@ mutable struct NumberLine <: CoordinateObject
     line_to_number_buff::Float64
     num_decimal_places::Int
     numbers_to_exclude::Vector{Float64}
+    # the arrow head at the high end, or `nothing`; its apex, its first point,
+    # is where the map ends (the bare line stops at its base)
+    tip::Union{Nothing,VMobject{:ArrowTip}}
     parents::Vector{Mobject}      # the node contract (the geometry lives in `group`)
 end
 # the old-arity constructor links the object as the parent of its group
@@ -88,6 +96,7 @@ NumberLine(
     buff = MED_SMALL_BUFF,
     places = 0,
     exclude = Float64[],
+    tip = nothing,
 ) = _link_wrapper!(NumberLine(
     g,
     axis,
@@ -100,6 +109,7 @@ NumberLine(
     Float64(buff),
     Int(places),
     Float64[Float64(x) for x in exclude],
+    tip,
     Mobject[],
 ))
 
@@ -110,7 +120,23 @@ function tick_range(x_min::Real, x_max::Real, x_step::Real)
     return [x_min + k * x_step for k in 0:n]
 end
 
-function NumberLine(x_range = (-8.0, 8.0, 1.0); width = nothing,
+"The ticks a line draws: all of its range, without the one under its tip."
+function _drawn_ticks(x_min::Real, x_max::Real, x_step::Real, tipped::Bool)
+    ticks = tick_range(x_min, x_max, x_step)
+    return tipped ? filter!(x -> !isapprox(x, x_max; atol = 1e-8), ticks) : ticks
+end
+
+"""
+A range given by position, `Axes((-3, 3, 1))`, or by name as ManimCE writes it,
+`Axes(; x_range = (-3, 3, 1))`; not both.
+"""
+function _range_of(name::Symbol, by_position, by_name, default)
+    by_position === nothing || by_name === nothing || throw(ArgumentError(
+        "$name is given twice, by position and by name"))
+    return something(by_position, by_name, default)
+end
+
+function NumberLine(xs = nothing; x_range = nothing, width = nothing,
                     unit_size::Real = 1.0, include_ticks::Bool = true,
                     include_numbers::Bool = false, tick_size::Real = 0.1,
                     color = GREY_B, stroke_width::Real = 2.0,
@@ -120,8 +146,9 @@ function NumberLine(x_range = (-8.0, 8.0, 1.0); width = nothing,
                     numbers_to_exclude = Float64[],
                     big_tick_numbers = Float64[],
                     longer_tick_multiple::Real = 1.5,
-                    label_size::Real = 0.4)
-    x_min, x_max, x_step = Float64.(Tuple(x_range))
+                    label_size::Real = 0.4, include_tip::Bool = false,
+                    tip_config = NamedTuple())
+    x_min, x_max, x_step = Float64.(Tuple(_range_of(:x_range, xs, x_range, (-8.0, 8.0, 1.0))))
     us = width === nothing ? Float64(unit_size) : Float64(width) / (x_max - x_min)
     half = 0.5 * us * (x_max - x_min)
 
@@ -130,7 +157,7 @@ function NumberLine(x_range = (-8.0, 8.0, 1.0); width = nothing,
 
     ticks = VGroup()
     if include_ticks
-        for x in tick_range(x_min, x_max, x_step)
+        for x in _drawn_ticks(x_min, x_max, x_step, include_tip)
             px = (x - 0.5 * (x_min + x_max)) * us
             # `np.isclose` has an absolute floor (1e-8): a tick born
             # as -0.9 + 3·0.3 = -1.1e-16 IS the zero, and `≈` alone said no
@@ -142,6 +169,7 @@ function NumberLine(x_range = (-8.0, 8.0, 1.0); width = nothing,
     end
 
     labels = VGroup()
+    tip = include_tip ? _axis_tip!(axis; color, stroke_width, _axis_kw(tip_config)...) : nothing
     nl = NumberLine(
         VGroup(),
         axis,
@@ -154,12 +182,14 @@ function NumberLine(x_range = (-8.0, 8.0, 1.0); width = nothing,
         line_to_number_buff,
         num_decimal_places,
         numbers_to_exclude,
+        tip,
     )
     add!(nl.group, axis, ticks, labels)
+    tip === nothing || add!(nl.group, tip)
 
     if include_numbers
         dir = Point3f(line_to_number_direction)
-        for x in tick_range(x_min, x_max, x_step)
+        for x in _drawn_ticks(x_min, x_max, x_step, include_tip)
             any(y -> isapprox(x, y; atol = 1e-8), numbers_to_exclude) && continue
             # TextMobject, not Tex: digits need no math typesetting and the
             # text path is cheaper.
@@ -171,6 +201,26 @@ function NumberLine(x_range = (-8.0, 8.0, 1.0); width = nothing,
     end
     return nl
 end
+
+"""
+ManimGL's tip of a number line (`add_tip`, geometry.py:71): a filled triangle
+with its apex on the end of the line, and the line pulled back to its base.
+"""
+function _axis_tip!(axis::Line; color, stroke_width, width::Real = 0.25, length::Real = 0.25)
+    a, b = get_start(axis), get_end(axis)
+    back = Float32(length) * get_unit_vector(axis)
+    half = Point3f(0, width / 2, 0)                   # the line is born horizontal
+    tip = vmob(:ArrowTip)
+    set_points_as_corners!(tip, (b, b - back + half, b - back - half, b))
+    set_fill!(tip; color, opacity = 1.0)
+    set_stroke!(tip; color, width = stroke_width)
+    set_points_by_ends!(axis, a, b - back)
+    return tip
+end
+
+"The two ends of the map: the line's own, or the apex of its tip at the high one."
+_axis_ends(nl::NumberLine) =
+    (get_start(nl.axis), nl.tip === nothing ? get_end(nl.axis) : nl.tip.points[1])
 
 """
     UnitInterval(; unit_size=10, big_tick_numbers=[0,1], num_decimal_places=1, …)
@@ -193,9 +243,10 @@ The long ticks are `1.5×` the others, ManimGL's `longer_tick_multiple`. Manim
 CE draws them at `2×` instead (measured: 0.4 against GL's 0.3 in total
 height); Janim ports GL.
 """
-function UnitInterval(; unit_size::Real = 10.0, big_tick_numbers = [0.0, 1.0],
+function UnitInterval(; x_range = (0.0, 1.0, 0.1), unit_size::Real = 10.0,
+                      big_tick_numbers = [0.0, 1.0],
                       num_decimal_places::Int = 1, kw...)
-    return NumberLine((0.0, 1.0, 0.1); unit_size, big_tick_numbers,
+    return NumberLine(x_range; unit_size, big_tick_numbers,
                       num_decimal_places, kw...)
 end
 
@@ -206,7 +257,7 @@ The map, read from the axis's CURRENT endpoints — which is what makes it
 survive shift!/scale!/rotate! without any bookkeeping.
 """
 function number_to_point(nl::NumberLine, x::Real)
-    a, b = get_start(nl.axis), get_end(nl.axis)
+    a, b = _axis_ends(nl)
     α = (Float64(x) - nl.x_min) / (nl.x_max - nl.x_min)
     return Point3f(a + Float32(α) * (b - a))
 end
@@ -218,7 +269,7 @@ The inverse: project `p` onto the axis and read off the coordinate. Points
 off the line project onto it, which is what makes `p2c` total.
 """
 function point_to_number(nl::NumberLine, p)
-    a, b = get_start(nl.axis), get_end(nl.axis)
+    a, b = _axis_ends(nl)
     d = SVector{3,Float64}(b - a)
     len2 = sum(d .* d)
     len2 == 0 && return nl.x_min
@@ -254,16 +305,16 @@ can hand to [`shift!`](@ref), and it is not 1 unless the axis was built that
 way: an `Axes` given a `width` computes the size that makes the range fit.
 """
 get_unit_size(nl::NumberLine) =
-    Float64(norm(SVector{3,Float64}(get_end(nl.axis) - get_start(nl.axis)))) /
-    (nl.x_max - nl.x_min)
+    Float64(norm(SVector{3,Float64}(get_vector(nl)))) / (nl.x_max - nl.x_min)
 
 """
     get_tick_range(nl) → Vector
 
 The data values where this line's ticks fall — the ones its labels sit on.
-Iterate it to put something of your own at every tick.
+Iterate it to put something of your own at every tick. A line with a tip has
+none at `x_max`, under the point of the tip.
 """
-get_tick_range(nl::NumberLine) = tick_range(nl.x_min, nl.x_max, nl.x_step)
+get_tick_range(nl::NumberLine) = _drawn_ticks(nl.x_min, nl.x_max, nl.x_step, nl.tip !== nothing)
 
 """
     get_vector(nl::NumberLine) → Point3f
@@ -275,7 +326,10 @@ The axis as a vector, from its low end to its high end. A number line IS a
 different questions, and the y axis of an [`Axes`](@ref) answers this one
 rotated, because it is.
 """
-get_vector(nl::NumberLine) = get_vector(nl.axis)
+function get_vector(nl::NumberLine)
+    a, b = _axis_ends(nl)
+    return b - a
+end
 
 """
     get_number_mobject(nl, x; direction, buff, unit=1, unit_tex="",
@@ -378,6 +432,12 @@ end
 Two NumberLines and the map they define together. `width`/`height` set each
 axis's scale INDEPENDENTLY — a plot of `0:10` against `0:1` needs very
 different unit sizes, and assuming one is a classic source of squashed graphs.
+
+The ranges go first or by name, as in ManimCE: `Axes((0, 10, 1), (0, 1, 0.5))`
+is `Axes(; x_range = (0, 10, 1), y_range = (0, 1, 0.5))`, and so with every
+coordinate system. What [`NumberLine`](@ref) takes (`include_tip = true`,
+`color`, `tick_size`…) reaches both axes; `axis_config`, `x_axis_config` and
+`y_axis_config` are ManimGL's blocks of it.
 """
 mutable struct Axes <: CoordinateObject
     group::VGroup
@@ -445,11 +505,13 @@ _axes_of(pl::NumberPlane) = pl.axes
 _axis_kw(x::NamedTuple) = x
 _axis_kw(x) = NamedTuple(Symbol(k) => v for (k, v) in pairs(x))
 
-function Axes(x_range = (-8.0, 8.0, 1.0), y_range = (-4.0, 4.0, 1.0);
+function Axes(xs = nothing, ys = nothing; x_range = nothing, y_range = nothing,
               width = nothing, height = nothing, unit_size::Real = 1.0,
               include_numbers::Bool = false,
               axis_config = NamedTuple(), x_axis_config = NamedTuple(),
               y_axis_config = NamedTuple(), kw...)
+    x_range = _range_of(:x_range, xs, x_range, (-8.0, 8.0, 1.0))
+    y_range = _range_of(:y_range, ys, y_range, (-4.0, 4.0, 1.0))
     # ManimGL's merge order (`coordinate_systems.py:462-480`): the shared
     # defaults, then the per-axis default, then `axis_config`, then the
     # per-axis block — most specific last. Janim's own direct keyword form
@@ -794,6 +856,122 @@ function get_area(cs::_AxesLike, f, x0::Real, x1::Real; color = BLUE,
 end
 
 """
+    input_to_graph_point(ax, x, graph) → Point3f     (alias: `i2gp`)
+
+The point of `graph` above `x`, where a dot, a label or a tangent sits:
+
+```julia
+graph = plot(ax, sin)
+dot = Dot(i2gp(ax, 1.2, graph))
+```
+
+`graph` is what [`plot`](@ref) drew, read off its own points, so it is the
+point of the curve on screen, wherever the axes and the graph have been moved
+since; or the function itself, `i2gp(ax, 1.2, sin)`, which is `c2p(ax, x,
+f(x))`. An `x` the graph does not reach is an error, as in ManimCE.
+"""
+input_to_graph_point(cs::_AxesLike, x::Real, f) = coords_to_point(cs, x, f(x))
+function input_to_graph_point(cs::_AxesLike, x::Real, graph::VMobject)
+    xa = _axes_of(cs).x_axis
+    at(p) = point_to_number(xa, p)
+    count = get_num_curves(graph)
+    count > 0 || throw(ArgumentError("input_to_graph_point: the graph has no points"))
+    for k in 1:count
+        a, h, b = get_nth_curve_points(graph, k)
+        a == h && continue                              # the jump between two pieces of the graph
+        xa0, xa1 = at(a), at(b)
+        min(xa0, xa1) <= x <= max(xa0, xa1) || continue
+        # x(t) = x on this quadratic, by the formula that does not cancel
+        p, q, r = xa0 - 2at(h) + xa1, 2(at(h) - xa0), xa0 - x
+        s = -(q + copysign(sqrt(max(q * q - 4p * r, 0.0)), q)) / 2
+        t = p != 0 && 0 <= s / p <= 1 ? s / p : s != 0 ? r / s : 0.0
+        t = Float32(clamp(t, 0, 1))
+        return Point3f((1 - t)^2 * a + 2t * (1 - t) * h + t^2 * b)
+    end
+    # the two ends, which the drawing rounded to Float32
+    for p in (graph.points[1], graph.points[end])
+        abs(at(p) - x) <= 1e-5 * (xa.x_max - xa.x_min) && return p
+    end
+    throw(ArgumentError(
+        "input_to_graph_point: x = $x is outside the graph, which runs from " *
+        "$(round(at(graph.points[1]); digits = 4)) to $(round(at(graph.points[end]); digits = 4))"))
+end
+
+"""
+    i2gp(ax, x, graph) → Point3f
+
+Manim's short name for [`input_to_graph_point`](@ref).
+"""
+const i2gp = input_to_graph_point
+
+"""
+    get_riemann_rectangles(ax, graph; x_range, dx, input_sample_type = :left,
+                           stroke_width = 1, stroke_color = BLACK, fill_opacity = 1,
+                           colors = (BLUE, GREEN), negative_color = RED,
+                           stroke_background = true, show_signed_area = true) → VGroup
+
+The rectangles of a Riemann sum under `graph`, one per step `dx` of `x_range`
+(ManimGL's, with its names):
+
+```julia
+graph = plot(ax, x -> x^2 / 4)
+coarse = get_riemann_rectangles(ax, graph; x_range = (0, 4), dx = 1)
+fine = get_riemann_rectangles(ax, graph; x_range = (0, 4), dx = 0.25)
+play!(scene, Transform(coarse, fine))
+```
+
+Each one is as tall as the graph at the `:left`, the `:right` or the `:center`
+of its step. It stands on the x axis when the graph is above it and hangs from
+it when the graph is below, in `negative_color` unless `show_signed_area =
+false`; the others run through `colors`. `rects["negative"]` and
+`rects["positive"]` are those of each sign.
+
+`graph` is what [`plot`](@ref) drew, or the function itself. Without `x_range`
+they run over the graph's own ends (over the whole axis for a function), and
+without `dx` they take the step of the x axis. [`get_area`](@ref) is the exact
+region.
+"""
+function get_riemann_rectangles(cs::_AxesLike, graph; x_range = nothing, dx = nothing,
+                                input_sample_type = :left, stroke_width::Real = 1.0,
+                                stroke_color = BLACK, fill_opacity::Real = 1.0,
+                                colors = (BLUE, GREEN), negative_color = RED,
+                                stroke_background::Bool = true, show_signed_area::Bool = true)
+    ax = _axes_of(cs)
+    share = get((left = 0.0, right = 1.0, center = 0.5), Symbol(input_sample_type), nothing)
+    share === nothing && throw(ArgumentError(
+        "input_sample_type is :left, :right or :center, not $(repr(input_sample_type))"))
+    xa = ax.x_axis
+    ends = x_range !== nothing ? x_range :
+           graph isa VMobject ? _graph_ends(xa, graph) : (xa.x_min, xa.x_max)
+    x0, x1 = Float64(ends[1]), Float64(ends[2])
+    step = Float64(something(dx, length(ends) >= 3 ? ends[3] : xa.x_step))
+    step > 0 && isfinite(step) || throw(ArgumentError("get_riemann_rectangles: dx must be positive, got $step"))
+    count = max(0, ceil(Int, (x1 - x0) / step - 1e-6))
+    ramp = color_gradient(colors, count)
+    rects = VGroup()
+    for k in 1:count
+        left, right = x0 + (k - 1) * step, x0 + k * step
+        y = point_to_coords(ax, input_to_graph_point(ax, (1 - share) * left + share * right, graph))[2]
+        rect = vmob(:Rectangle)
+        low, high = min(y, 0.0), max(y, 0.0)            # standing on the axis, or hanging from it
+        corner(x, h) = coords_to_point(ax, x, h)
+        set_points_as_corners!(rect, (corner(right, high), corner(left, high),
+                                      corner(left, low), corner(right, low), corner(right, high)))
+        set_key!(rect, y > 0 ? "positive" : "negative")
+        set_fill!(rect; color = show_signed_area && y <= 0 ? negative_color : ramp[k], opacity = fill_opacity)
+        add!(rects, rect)
+    end
+    return set_stroke!(rects; color = stroke_color, width = stroke_width, behind = stroke_background)
+end
+
+"Where a drawn graph begins and ends on the x axis, without the noise Float32 leaves in it."
+function _graph_ends(xa::NumberLine, graph::VMobject)
+    has_points(graph) || throw(ArgumentError("get_riemann_rectangles: the graph has no points"))
+    grain = 1e-6 * (xa.x_max - xa.x_min)
+    return map(p -> round(point_to_number(xa, p) / grain) * grain, (graph.points[1], graph.points[end]))
+end
+
+"""
     get_graph_label(ax, graph, text; x=nothing, direction=UR, buff=0.2, via=:text, …)
 
 A label pinned to a point of the graph, placed through the map so it follows
@@ -817,7 +995,17 @@ function get_graph_label(cs::_AxesLike, graph::VMobject, text::AbstractString;
     return lab
 end
 
-"Vertical line from the x axis up to a point of the graph (Manim's get_v_line)."
+"""
+    get_v_line(ax, point; line_func = DashedLine, color = GREY_A, stroke_width = 2.0)
+    get_v_line(ax, x, y; color = GREY_B, stroke_width = 2.0)
+
+The vertical line from the x axis to a point: to a point of the SCENE, as both
+Manims take it (`get_v_line(ax, i2gp(ax, 2, graph))`, ManimCE's
+`get_vertical_line`), dashed unless `line_func = Line`; or to the coordinates
+`(x, y)`, a plain line.
+"""
+get_v_line(cs::_AxesLike, point; kw...) =
+    _line_from_axis(cs, point, (point_to_coords(cs, point)[1], 0.0); kw...)
 function get_v_line(cs::_AxesLike, x::Real, y::Real; color = GREY_B, stroke_width::Real = 2.0)
     ax = _axes_of(cs)
     l = Line(coords_to_point(ax, x, 0), coords_to_point(ax, x, y))
@@ -825,12 +1013,27 @@ function get_v_line(cs::_AxesLike, x::Real, y::Real; color = GREY_B, stroke_widt
     return l
 end
 
-"Horizontal line from the y axis across to a point (Manim's get_h_line)."
+"""
+    get_h_line(ax, point; line_func = DashedLine, color = GREY_A, stroke_width = 2.0)
+    get_h_line(ax, x, y; color = GREY_B, stroke_width = 2.0)
+
+The horizontal line from the y axis to a point, given as in
+[`get_v_line`](@ref).
+"""
+get_h_line(cs::_AxesLike, point; kw...) =
+    _line_from_axis(cs, point, (0.0, point_to_coords(cs, point)[2]); kw...)
 function get_h_line(cs::_AxesLike, x::Real, y::Real; color = GREY_B, stroke_width::Real = 2.0)
     ax = _axes_of(cs)
     l = Line(coords_to_point(ax, 0, y), coords_to_point(ax, x, y))
     set_stroke!(l; color, width = stroke_width)
     return l
+end
+
+"GL's `get_line_from_axis_to_point`: from the coordinates `foot` on the axis to `point`."
+function _line_from_axis(cs::_AxesLike, point, foot; line_func = DashedLine, color = GREY_A,
+                         stroke_width::Real = 2.0)
+    line = line_func(coords_to_point(cs, foot...), Point3f(point))
+    return set_stroke!(line; color, width = stroke_width)
 end
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -859,22 +1062,22 @@ function _np_arange(start::Float64, stop::Float64, step::Float64)
 end
 
 
-NumberPlane(x_range = (-8.0, 8.0, 1.0), y_range = (-4.0, 4.0, 1.0); kw...) =
-    NumberPlane{:real}(x_range, y_range; kw...)
+NumberPlane(xs = nothing, ys = nothing; kw...) = NumberPlane{:real}(xs, ys; kw...)
 
-function NumberPlane{K}(x_range = (-8.0, 8.0, 1.0), y_range = (-4.0, 4.0, 1.0);
+function NumberPlane{K}(xs = nothing, ys = nothing; x_range = nothing, y_range = nothing,
                      width = nothing, height = nothing,
                      background_line_color = BLUE,
                      background_stroke_width::Real = 2.0,
                      faded_line_ratio::Int = 4,
                      faded_stroke_width::Real = 1.0,
                      faded_opacity::Real = 0.25, z_index = nothing, kw...) where {K}
-    ax = Axes(x_range, y_range; width, height, kw...)
+    ax = Axes(xs, ys; x_range, y_range, width, height, kw...)
     bg, faded = VGroup(), VGroup()
-    xr = get_tick_range(ax.x_axis)
-    yr = get_tick_range(ax.y_axis)
     ymin, ymax = ax.y_axis.x_min, ax.y_axis.x_max
     xmin, xmax = ax.x_axis.x_min, ax.x_axis.x_max
+    # the grid has a line at every step of the range, under a tip as well
+    xr = tick_range(xmin, xmax, ax.x_axis.x_step)
+    yr = tick_range(ymin, ymax, ax.y_axis.x_step)
 
     mkline!(group, p, q, w, op) = begin
         l = Line(p, q)
@@ -1100,9 +1303,12 @@ mutable struct ThreeDAxes <: CoordinateObject
 end
 ThreeDAxes(g, x, y, z) = _link_wrapper!(ThreeDAxes(g, x, y, z, Mobject[]))
 
-function ThreeDAxes(x_range = (-4.0, 4.0, 1.0), y_range = (-4.0, 4.0, 1.0),
-                    z_range = (-3.0, 3.0, 1.0); width = nothing, height = nothing,
-                    depth = nothing, kw...)
+function ThreeDAxes(xs = nothing, ys = nothing, zs = nothing;
+                    x_range = nothing, y_range = nothing, z_range = nothing,
+                    width = nothing, height = nothing, depth = nothing, kw...)
+    x_range = _range_of(:x_range, xs, x_range, (-4.0, 4.0, 1.0))
+    y_range = _range_of(:y_range, ys, y_range, (-4.0, 4.0, 1.0))
+    z_range = _range_of(:z_range, zs, z_range, (-3.0, 3.0, 1.0))
     # the numbers are placed once each axis STANDS, as `Axes` places its y
     # numbers (GL's `add_coordinate_labels`: `next_to` the tick, unrotated, the
     # 0 left to the x axis). Born inside the NumberLine they would rotate with
@@ -1198,8 +1404,9 @@ _align_pair!(a::CoordinateObject, b::CoordinateObject, padding::Symbol) =
 # copy's children: its updaters (re-aimed at the copy, wrappers.jl), its
 # suspension, its z and anything added to it later (`add!(ax, graph)`) travel
 # with the copy, as in GL.
-"A NumberLine wrapper around an already-copied group: its axis, ticks and labels are that group's first three children."
+"A NumberLine wrapper around an already-copied group: its axis, ticks and labels are that group's first three children, and its tip, if it has one, where the original's was."
 function _numberline_over(g::VGroup, m::NumberLine)
+    at = m.tip === nothing ? nothing : findfirst(x -> x === m.tip, m.group.submobjects)
     nl = NumberLine(
         g,
         g.submobjects[1],
@@ -1212,6 +1419,7 @@ function _numberline_over(g::VGroup, m::NumberLine)
         m.line_to_number_buff,
         m.num_decimal_places,
         m.numbers_to_exclude,
+        at === nothing ? m.tip : g.submobjects[at],
     )
     _rebind_wrapper_calls!(g, m, nl)
     return nl

@@ -47,9 +47,17 @@ unit of address**, one scene per file, and the function must be called
 | `Code(code_string=s, language="python")` | `Code(code_string = s, language = "python")` — needs `pygmentize` |
 | `code.code_lines`, `code.line_numbers`, `code.background` | `get_code_lines(code)`, `get_line_numbers(code)`, `get_background(code)` |
 | `Code.get_styles_list()`, `Code.get_pygments_style(name)` | `get_styles_list(Code)`, `get_pygments_style(Code, name)` |
-| `Axes(x_range=[-3,3,1])` | `Axes((-3.0, 3.0, 1.0), …)` |
+| `Axes(x_range=[-3,3,1])` | `Axes(; x_range = (-3, 3, 1))`, or `Axes((-3, 3, 1), …)` |
+| `Axes(tips=True)` (CE's default) / `axis_config={"include_tip": True}` | `Axes(…; include_tip = true)`; without it an axis has no tip, as in GL |
 | `axes.plot(f)` / `axes.c2p(x,y)` | `plot(ax, f)` / `c2p(ax, x, y)` |
+| `axes.i2gp(x, graph)` | `i2gp(ax, x, graph)` |
+| `axes.get_vertical_line(point)` (GL: `get_v_line`) | `get_v_line(ax, point)` |
+| `axes.get_riemann_rectangles(graph, x_range=[0,4], dx=0.5)` | `get_riemann_rectangles(ax, graph; x_range = (0, 4), dx = 0.5)` |
 | `m.copy()` / `m.become(o)` | `copy(m)` / `become!(m, o)` |
+| `m.get_fill_color()`, `m.get_stroke_width()` | `get_fill_color(m)` (a `Vec4f`; its hex is `color_to_hex(…)`), `get_stroke_width(m)` |
+| `m.set_submobjects(l)`, `m.replace_submobject(0, a)`, `m.insert_submobject(0, a)` (CE: `m.insert`) | `set_submobjects!(m, l)`, `replace_submobject!(m, 1, a)`, `insert_submobject!(m, 1, a)` — counted from 1 |
+| `m.note_changed_data()` | `note_changed_data!(m)` |
+| `np.interp(x, xs, ys)` | `interp(x, xs, ys)` |
 | `m.set_z_index(1)` | `set_z_index!(m, 1)` |
 | `self.camera.frame` (GL: `self.frame`) | `scene.frame` |
 | `self.set_camera_orientation(phi=70*DEGREES, theta=-30*DEGREES)` (CE) | `reorient!(scene.frame, 60, 70)` — θ FIRST, in degrees, and CE's θ PLUS 90°: CE rests at θ = −90°, GL and Janim at 0° (CE's rotation `rot_x(−φ) rot_z(−θ − 90°)` is the view of `reorient!(θ + 90, φ)` exactly; the literal `reorient!(θ, φ)` is a quarter turn away). From GL, `reorient(θ, φ)` is literal |

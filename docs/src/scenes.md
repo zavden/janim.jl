@@ -226,7 +226,9 @@ starts, total = animation_map(construct)   # where each animation begins
 render_frame(construct, 1.4; png = "f.png")
 ```
 
-[`animation_map`](@ref) simulates everything and draws nothing.
+[`animation_map`](@ref) simulates everything and draws nothing, and
+[`count_frames`](@ref)`(construct)` is how much there is of it: `(frames,
+animations)`.
 [`render_frame`](@ref) draws exactly one frame — the same simulation the video
 does, so the frame is the frame. [`describe`](@ref) prints the tree as stable,
 diffable text; it takes the scene, so call it from inside `construct`.
@@ -235,6 +237,7 @@ diffable text; it takes the scene, so call it from inside `construct`.
 
 [`Scene`](@ref) · [`play!`](@ref) · [`wait!`](@ref) · [`add!`](@ref) ·
 [`remove!`](@ref) · [`describe`](@ref) · [`render_frame`](@ref) ·
-[`animation_map`](@ref) · [`use_composition!`](@ref) · [`checkpoint!`](@ref) ·
+[`animation_map`](@ref) · [`count_frames`](@ref) ·
+[`use_composition!`](@ref) · [`checkpoint!`](@ref) ·
 [`render_from`](@ref) — all of them in
 [the scene reference](api_scene.md).

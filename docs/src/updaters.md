@@ -176,6 +176,14 @@ that promise is easiest to break. No unseeded randomness and no wall-clock
 time: seed your generator explicitly, and derive anything periodic from the
 frame number or from a tracker rather than from `time()`.
 
+[`hash01`](@ref)`(k1, k2, k3)` is randomness with no generator to seed: a number
+in [0, 1) that depends on its integer arguments and on nothing else, the same
+on every machine and in Janim.py.
+
+```julia
+stars = [Point3f(14 * hash01(k, 1) - 7, 8 * hash01(k, 2) - 4, 0) for k in 1:300]
+```
+
 ## Reference
 
 [`add_updater!`](@ref) · [`remove_updater!`](@ref) ·

@@ -642,6 +642,32 @@ function _note_data_changed!(m::VMobject)
     return m
 end
 
+"""
+    note_changed_data!(m) → m
+
+Tell `m` that its points were written by hand (ManimGL's `note_changed_data`):
+
+```julia
+add_updater!(rope, (m, dt) -> begin
+    for i in eachindex(m.points)
+        m.points[i] = Point3f(m.points[i][1], wave(m.points[i][1]), 0)
+    end
+    note_changed_data!(m)
+end)
+```
+
+The renderer needs no telling: it compares the points with the ones it
+uploaded. What goes stale is what `m` remembers ABOUT them — its bounding box
+and every box above it (`next_to!`, `get_center`, `move_to!` would answer for
+the old shape) and where its subpaths end. Every verb of Janim does this by
+itself; only `m.points[i] = …` and `m.points .= …` do not.
+
+A mesh, a cloud and an image are measured afresh every time, so for them it
+tells the groups above.
+"""
+note_changed_data!(m::VMobject) = _note_data_changed!(m)
+note_changed_data!(m::Mobject) = refresh_bounding_box!(m)
+
 # ── how every point entry reads its points ──────────────────────────────
 #
 # One rule for every entry that takes points (set_points!, append_points!,
@@ -969,6 +995,60 @@ end
 "The fill's alpha — the counterpart CE reads back."
 get_opacity(m::VMobject) = Float64(m.default_fill_rgba[4])
 
+"""
+Who answers for the style of `m`: `m` itself, or, when it has no points of its
+own (a text, a formula, a group), the first member of its family that draws.
+"""
+function _style_source(m::VMobject)
+    has_points(m) && return m
+    for sub in get_family(m)
+        sub isa VMobject && has_points(sub) && return sub
+    end
+    return m
+end
+_first_row(rows, default) = isempty(rows) ? default : rows[1]
+
+"""
+    get_fill_color(m) → Vec4f
+
+The colour of `m`'s fill, whether it shows or not: the first point's, as in
+ManimGL, opacity included. It goes wherever a colour goes, and
+`color_to_hex(get_fill_color(m))` is its hex. A mobject without points (a
+[`TextMobject`](@ref), a [`Tex`](@ref), a group) answers with its first member
+that draws. [`get_color`](@ref) is the one that picks between fill and outline.
+"""
+get_fill_color(m::VMobject) = (s = _style_source(m); _first_row(s.fill_rgba, s.default_fill_rgba))
+
+"""
+    get_stroke_color(m) → Vec4f
+
+The colour of `m`'s outline, read as [`get_fill_color`](@ref) reads the fill's.
+"""
+get_stroke_color(m::VMobject) = (s = _style_source(m); _first_row(s.stroke_rgba, s.default_stroke_rgba))
+
+"""
+    get_fill_opacity(m) → Float64
+
+How opaque `m`'s fill is. A shape is born at 0: its fill has a colour and does
+not show. See [`get_fill_color`](@ref).
+"""
+get_fill_opacity(m::VMobject) = Float64(get_fill_color(m)[4])
+
+"""
+    get_stroke_opacity(m) → Float64
+
+How opaque `m`'s outline is. See [`get_stroke_color`](@ref).
+"""
+get_stroke_opacity(m::VMobject) = Float64(get_stroke_color(m)[4])
+
+"""
+    get_stroke_width(m) → Float64
+
+The width of `m`'s outline in Manim's units (the default is 4), at its first
+point: `set_stroke!(b; width = get_stroke_width(a))` gives `b` the line of `a`.
+"""
+get_stroke_width(m::VMobject) = (s = _style_source(m); Float64(_first_row(s.stroke_width, s.default_stroke_width)))
+
 # ── family (GL mobject.py:418-470) ──────────────────────────────────────────
 #
 # The tree is written ONCE against `Mobject`. Every concrete type has a
@@ -1148,6 +1228,57 @@ function _remove_children!(m::Mobject, mobs)
     note_changed_family!(m)
     return m
 end
+
+"""
+    set_submobjects!(parent, mobs) → parent
+
+Make `mobs` the children of `parent`, in that order, in place of the ones it
+had (ManimGL's `set_submobjects`):
+
+```julia
+set_submobjects!(row, reverse(row.submobjects))     # the same children, the other way round
+```
+
+It is the way to reorder or swap children: writing into `parent.submobjects`
+leaves the family, the box and the parents as they were. A child named twice is
+kept once, and one that would close a cycle is refused before anything moves.
+"""
+set_submobjects!(m::VMobject, mobs) = _set_children!(m, mobs)
+
+function _set_children!(m::Mobject, mobs)
+    children = Mobject[]
+    for mob in mobs
+        any(x -> x === mob, children) && continue
+        _assert_not_in_family(m, mob)
+        push!(children, mob)
+    end
+    length(children) == length(m.submobjects) && all(children .=== m.submobjects) && return m
+    return _replace_children!(m, children)
+end
+
+"""
+    replace_submobject!(parent, i, mob) → parent
+
+Put `mob` where the child number `i` of `parent` is, 1 the first (ManimGL's
+`replace_submobject`, which counts from 0). The old child leaves the family and
+keeps living on its own.
+"""
+function replace_submobject!(m::Mobject, i::Integer, mob::Mobject)
+    children = copy(m.submobjects)
+    checkbounds(children, i)
+    children[i] = mob
+    return set_submobjects!(m, children)
+end
+
+"""
+    insert_submobject!(parent, i, mob) → parent
+
+Add `mob` to `parent` as its child number `i`, and move the ones from there on
+one place back: `i = 1` draws it under all the others, `i = length(parent) + 1`
+is [`add!`](@ref) (ManimGL's `insert_submobject`, which counts from 0).
+"""
+insert_submobject!(m::Mobject, i::Integer, mob::Mobject) =
+    set_submobjects!(m, insert!(copy(m.submobjects), i, mob))
 
 # ── updaters (GL mobject.py:827-935) ────────────────────────────────────────
 

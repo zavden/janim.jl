@@ -277,6 +277,13 @@ The first dot's colour, opacity included, as ManimGL's (an empty cloud: the
 colour it was given). The colours of the others are `cloud.rgba`.
 """
 get_color(m::DotCloud) = isempty(m.rgba) ? m.default_fill_rgba : m.rgba[1]
+# a dot is a filled disc without an outline: its fill is its colour, and the
+# outline reads as none, in that colour (Janim.py's readers)
+get_fill_color(m::DotCloud) = get_color(m)
+get_fill_opacity(m::DotCloud) = Float64(get_color(m)[4])
+get_stroke_color(m::DotCloud) = (c = get_color(m); Vec4f(c[1], c[2], c[3], 0))
+get_stroke_opacity(::DotCloud) = 0.0
+get_stroke_width(::DotCloud) = 0.0
 
 """
     set_color_by_gradient!(cloud, colors...; direction = nothing)
