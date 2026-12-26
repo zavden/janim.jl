@@ -1,6 +1,6 @@
 # demo/ — things Janim does that Manim cannot
 
-Fourteen short scenes (9–23 s, 1280×720) for demonstration: each is built
+Fifteen short scenes (9–23 s, 1280×720) for demonstration: each is built
 around ONE capability that neither ManimCE nor ManimGL has — the layer
 compositor and everything built on it (masks, blend modes, effects, a
 camera per layer), plus SciML physics inside an updater and a cloud of
@@ -61,6 +61,7 @@ until 2026-12 it was cut at 63 px, slightly narrower, with a
 | 12 | `12_motion_blur.jl` | **Motion blur**, the “Welcome to JANIM” title variation (`motion_blur = 8, shutter = 0.5`). Does not render: see above. | — |
 | 13 | `13_four_baubles.jl` | **A ray tracer as a layer effect** of its own: four mirror balls that touch, and a ×500 zoom into the fractal their reflections make. No mesh, no texture. | 13 s |
 | 14 | `14_three_dots.jl` | **A million copies of the three-body problem**, integrated on the threads and counted as light into an array that an `ImageMobject` shows, with `Bloom`. Run it with `-t 6`. | 12 s |
+| 15 | `15_million_pendulums.jl` | **A double pendulum per pixel** (921,600), integrated in an updater; the formula of the island that never flips is derived on top, and the count is read from the simulation. Run it with `-t 6`. | 13 s |
 
 ## What it takes to make them look right (and why)
 

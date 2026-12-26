@@ -1,6 +1,6 @@
 # demo/ — cosas que Janim hace y Manim no puede
 
-Catorce escenas cortas (9–23 s, 1280×720) para una demostración: cada una vive
+Quince escenas cortas (9–23 s, 1280×720) para una demostración: cada una vive
 sobre UNA capacidad que ni ManimCE ni ManimGL tienen — el compositor por
 capas y todo lo que cuelga de él (máscaras, modos de fusión, efectos, una
 cámara por capa) más la física SciML dentro de un updater y una nube de un
@@ -59,6 +59,7 @@ algo más estrecho, con un aviso `gaussian-kernel-radius-limit`.
 | 12 | `12_motion_blur.jl` | **motion blur**, la variante con el título «Welcome to JANIM» (`motion_blur = 8, shutter = 0.5`). No se renderiza: ver arriba. | — |
 | 13 | `13_four_baubles.jl` | **un trazador de rayos como efecto de capa** propio: cuatro bolas espejo que se tocan y un zoom ×500 al fractal que forman sus reflejos. Sin malla ni textura. | 13 s |
 | 14 | `14_three_dots.jl` | **un millón de copias del problema de tres cuerpos**, integradas en los hilos y contadas como luz en una matriz que enseña un `ImageMobject`, con `Bloom`. Lanzarla con `-t 6`. | 12 s |
+| 15 | `15_million_pendulums.jl` | **un péndulo doble por píxel** (921.600), integrado en un updater; encima se deduce la fórmula de la isla que nunca vuelca, y la cuenta se lee de la simulación. Lanzarla con `-t 6`. | 13 s |
 
 ## Lo que cuesta verlas bien (y por qué está así)
 
