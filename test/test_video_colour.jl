@@ -110,6 +110,40 @@ mktempdir() do folder
             @test_throws "rec2020" Scene(construct; output = file("d.mp4"), resolution = (320, 180), fps = 10, progress = false)
         end
     end
+
+    @testset "the CLI's render takes the variable of its shell to the daemon" begin
+        scene = file("scene.jl")
+        write(scene, "using Janim\nconstruct(scene) = (add!(scene, Square()); wait!(scene, 0.3))\n")
+        # what the client sends: the request line of a real `janim render`, to a socket that answers OK
+        if Sys.which("bash") !== nothing
+            server = Janim.Sockets.listen(Janim.Sockets.localhost, 0)
+            port = Int(last(Janim.Sockets.getsockname(server)))
+            function request(value)
+                lines = Channel{String}(1)
+                @async begin
+                    sock = Janim.Sockets.accept(server)
+                    put!(lines, readline(sock))
+                    println(sock, "OK a.mp4")
+                    close(sock)
+                end
+                cli = joinpath(pkgdir(Janim), "bin", "janim")
+                run(pipeline(addenv(`bash $cli render $scene -o $(file("e.mp4")) --only-cli`,
+                                    "JANIM_PORT" => port, "JANIM_VIDEO_COLOR" => value); stdout = devnull, stderr = devnull, stdin = devnull))
+                return split(take!(lines))
+            end
+            @test last(request("bt709")) == "bt709" && last(request(nothing)) == "-"
+            @test length(request("bt709")) == length(request(nothing)) == 14
+            close(server)
+        end
+        # what the daemon does with it (GPU)
+        for (own, asked, matrix) in ((nothing, "bt709", "bt709"), (nothing, "-", "unknown"), ("bt709", "-", "bt709"), ("bt709", "untagged", "unknown"))
+            withenv("JANIM_VIDEO_COLOR" => own) do
+                reply = Janim._serve("mp4 $scene $(file("e.mp4")) 10 320x180 1 - - - - false false 0 $asked")
+                @test startswith(reply, "OK") && tags(file("e.mp4"))[1] == matrix
+                @test get(ENV, "JANIM_VIDEO_COLOR", nothing) == own
+            end
+        end
+    end
 end
 
 end

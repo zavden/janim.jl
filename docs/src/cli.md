@@ -165,6 +165,10 @@ warning. It reaches `frame`'s positional output too, and (`.tex` users)
 there is nothing else to redirect: `via = :latex` compiles inside a
 self-cleaning temp dir and only its SVG survives, in `~/.cache/janim/tex/`.
 
+`JANIM_VIDEO_COLOR=bt709 janim render scene.jl` writes a video that a player
+shows with the colours of the frames; see [the colours a player
+shows](rendering.md).
+
 **`-j` has no upper limit.** Each worker costs about 862 MB, so `-j 32` will
 exhaust a 32 GB machine and `-j 40` instead of `-j 4` is one keystroke. See
 [Performance and memory](performance.md).

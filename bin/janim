@@ -1075,6 +1075,8 @@ render_go() {
     # empty field VANISHES and every field after it shifts one to the
     # left: a blur spec with no --from would arrive as the checkpoint
     # label.
+    # The last field is the variable of THIS shell: the daemon writes the
+    # video, and its own environment is that of its start.
     # The reply is captured so that -p opens the file that EXISTS: the
     # daemon answers `OK <path> …` and that path is not always $OUT —
     # a scene with no animations is written as a still (.png), like
@@ -1085,7 +1087,7 @@ render_go() {
     local reply rc=0
     reply="$(talk_stream mp4 "$scene" "$OUT" "$FPS" "$RES" "$JOBS" \
              "${FROM:--}" "${MBLUR:--}" "${NRANGE:--}" "${TO:--}" "$TRANSP" \
-             "$STILL" "$SAMPLES")" || rc=$?
+             "$STILL" "$SAMPLES" "${JANIM_VIDEO_COLOR:--}")" || rc=$?
     [[ -z "$reply" ]] || printf '%s\n' "$reply"
     if [[ "$OPEN" == yes && $rc -eq 0 ]]; then
         open_output "$(_reply_path "$reply")"
