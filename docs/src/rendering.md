@@ -258,9 +258,10 @@ JANIM_VIDEO_COLOR=bt709 janim render scene.jl
 converts with the BT.709 matrix and tags the file, and a player shows the
 frames' colours to a level or two. It is Janim.py's switch, with the same name
 and the same default, and every video reads it: the mp4, the ProRes `.mov` of
-`transparent = true`, the segments of `-j`. (The daemon reads the environment
-it was started with.) Render a whole video one way or the other: scenes made
-both ways do not join, in either engine.
+`transparent = true`, the segments of `-j`. The CLI hands it to the daemon with
+each render; a daemon started with it applies it to the renders that do not say.
+Render a whole video one way or the other: scenes made both ways do not join,
+in either engine.
 
 ## Reference
 
