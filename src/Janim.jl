@@ -184,7 +184,7 @@ export Mask, crop, BoxBlur, DirectionalBlur, RadialBlur, Bloom,
     render_frame_motion
 
 # ── text ────────────────────────────────────────────────────────────────────
-export Tex, TextMobject, config_tex!, TransformMatchingTex, TransformMatchingShapes
+export Tex, TextMobject, span, config_tex!, TransformMatchingTex, TransformMatchingShapes
 # ManimCE's highlighted listing: its three parts and its two style helpers
 export Code, get_code_lines, get_line_numbers, get_background, get_styles_list,
     get_pygments_style

@@ -136,6 +136,19 @@ function fill_gradient_opacity(m)
 end
 
 """
+How a formula or a text was typeset: the string, the route and what the compile
+was given. `span` reads it to tell which glyph came from which characters.
+"""
+struct _Typeset
+    source::String
+    route::Symbol                    # :text (FreeType), :math, :latex or :typst
+    patterns::Vector{String}         # its `isolate` patterns…
+    t2c_keys::Vector{String}         # …and its `t2c` keys: the labels it was compiled with
+    document::Any                    # through :latex, (body, color) -> the LaTeX document
+    glyphs::Int                      # the children it was built with
+end
+
+"""
     VMobject{S} <: Mobject
     VMobject(; color, stroke_color, stroke_width, fill_color, fill_opacity, key)
 
@@ -208,6 +221,9 @@ mutable struct VMobject{S} <: Mobject
     # labelled Tex — the keys alone cannot tell two occurrences apart, and
     # ManimGL's `get_parts_by_tex` answers by occurrence.
     key_runs::Union{Nothing,Vector{Pair{String,Vector{Vector{Int}}}}}
+    # what it was typeset from (`span`); `nothing` on everything but the
+    # parent of a formula or a text
+    typeset::Union{Nothing,_Typeset}
     # per-fragment gradient sidecar (see FillGradient above)
     fill_gradient::Union{Nothing,FillGradient}
     # draw order INSIDE a layer. Everything is 0 by default and the sorts are
@@ -296,7 +312,7 @@ function vmob(S::Symbol; color = nothing,
         Point3f[ORIGIN, ORIGIN, ORIGIN], true, nothing,
         Updater[], false, nothing, nothing,
         (0f0, 0f0, 0f0), false, false,
-        key === nothing ? String[] : [String(key)], nothing, nothing,
+        key === nothing ? String[] : [String(key)], nothing, nothing, nothing,
         nothing, Float64(z_index), joint_type, false,
     )
 end
@@ -476,12 +492,13 @@ const _LABELLED_TAGS = (:Tex, :LTex, :LMathTex)
 const _LABELLED_HINT =
     ". Through LaTeX (via = :latex, LTex, LMathTex, TexText) a glyph is named " *
     "only by the `isolate` patterns and `t2c` keys given at construction — the " *
-    "SVG carries font ids, not characters. `Tex(f; via = :math)` names every " *
-    "glyph by its own character"
+    "SVG carries font ids, not characters. `span(t, \"x\")` asks for a piece of " *
+    "the source as drawn, and `Tex(f; via = :math)` names every glyph by its " *
+    "own character"
 const _TEXT_HINT =
     ". A TextMobject names each glyph by its character (`t[\"H\"]`); a " *
-    "substring is not a key — colour or weight it with `t2c`/`t2w` at " *
-    "construction, or take the glyphs by index (`t[1:2]`)"
+    "substring is not a key — ask `span(t, \"Hello\")`, colour or weight it " *
+    "with `t2c`/`t2w` at construction, or take the glyphs by index (`t[1:2]`)"
 
 function Base.getindex(m::VMobject, key::AbstractString)
     _memoized_group(m, String(key)) do    # the do-block goes as 3rd argument

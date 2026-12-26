@@ -349,6 +349,19 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   dict: t2c = ["x" => GREEN, "x^2" => RED] leaves the x RED, as GL does.
   LTex/LMathTex/TexText take alignment = raw"\centering" (emitted only when
   asked for, so every other document is byte-identical).
+- Parts by text, as drawn: span(line, "sufficient") is a VGroup of the line's
+  own glyphs for every occurrence of that piece of its string (span(line,
+  "the", 2) the second), on Tex/LTex/LMathTex/TextMobject and DecimalNumber.
+  Nothing is typeset again: spacing and ligatures stay, where isolate/t2c can
+  change them. Glyphs are not characters: spaces draw nothing and through
+  LaTeX ff, fi, fl, ffi, ffl, -- and --- are ONE glyph each, so line[14:24]
+  counted in characters paints the neighbours. The piece is matched as
+  written, commands and `$` included; one that cuts a ligature ("suf") or a
+  construction (\sum without its limits) is an ArgumentError. Through :latex
+  the first call compiles a marked twin once, cached like any formula; :math
+  finds the piece by its run of glyphs and refuses what it cannot tell apart
+  (use via = :latex); :typst refuses. It answers for the text as built, by
+  position, and after become! for the text it became.
 - Parts by key: every glyph of Tex(via=:math)/TextMobject carries its
   character as a key → tex["x"] is a (memoised) VGroup with those x's;
   tex[3], tex[2:4] by index. set_key!/get_keys/find_by_key to label your own.
@@ -775,7 +788,8 @@ Each of these looks like a bug and is a decision; each has its way round
 - On the :latex route keys can break LaTeX: isolating `(` inside `\Bigl(`
   or `\left(` is a "Missing delimiter" error (leave those brackets unkeyed),
   and isolating `=` and `+` drops their math spacing ("a = b + c" comes out
-  26 % narrower, 1.886 → 1.403). The :math route keeps the spacing.
+  26 % narrower, 1.886 → 1.403). The :math route keeps the spacing, and
+  span(t, "+") selects a sign of either one and keeps it.
 - TextMobject is ONE line: "\n" has no glyph and leaves a 0.33 em gap with
   a warning; use Paragraph(lines...) or one TextMobject per line.
 - `path_arc` is ONE number for the whole morph (a vector is a TypeError);

@@ -43,6 +43,7 @@ unit of address**, one scene per file, and the function must be called
 | `Text("hi", font_size=48)` | `TextMobject("hi"; size = 0.6)` |
 | `MathTex(r"x^2")` / `Tex(...)` | `Tex(raw"x^2")` |
 | `t2c={"w": YELLOW}` | `t2c = Dict("w" => YELLOW)` |
+| `text["word"]` (GL), `text[3:8]` | `span(text, "word")` — the glyphs as drawn |
 | `Matrix([[1,2],[3,4]])` | `MatrixMobject([1 2; 3 4])` |
 | `Code(code_string=s, language="python")` | `Code(code_string = s, language = "python")` — needs `pygmentize` |
 | `code.code_lines`, `code.line_numbers`, `code.background` | `get_code_lines(code)`, `get_line_numbers(code)`, `get_background(code)` |
