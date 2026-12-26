@@ -2,7 +2,7 @@
 # a VMobject (the rows a run uploads), and the vocabulary of runs and records —
 # the bit-for-bit mirrors, the row predicates, the batch key, the counters.
 #
-# `expanded_data` is a pure function of a mobject's rows and its gradient,
+# `_expand!` is a pure function of a mobject's rows and its gradient,
 # `_bits_equal` is a memcmp, a batch key is five fields. Nothing here names a
 # graphics API, which is why the file sits in `backend/` and not under
 # `backend/wgpu/`: it is the half of the renderer that another backend would
@@ -16,19 +16,20 @@ using LinearAlgebra: norm, normalize
 # CPU preparation — what ManimGL's VMobject computes before uploading
 # ═══════════════════════════════════════════════════════════════════════
 
-function vector_area(m::VMobject)
-    area = zeros(3)
-    for sp in get_subpaths(m)
-        anchors = @view sp[1:2:end]
-        n = length(anchors)
-        for i in 1:n
-            p0 = anchors[i]; p1 = anchors[mod1(i + 1, n)]
-            area[1] += 0.5 * (p0[2] + p1[2]) * (p1[3] - p0[3])
-            area[2] += 0.5 * (p0[3] + p1[3]) * (p1[1] - p0[1])
-            area[3] += 0.5 * (p0[1] + p1[1]) * (p1[2] - p0[2])
+function vector_area(@nospecialize(m::VMobject))
+    x = y = z = 0.0
+    p = m.points
+    s = 1
+    for e in get_subpath_end_indices(m)
+        for i in s:2:e                       # the subpath's anchors, back to the first after the last
+            p0 = p[i]; p1 = p[i < e ? i + 2 : s]
+            x += 0.5 * (p0[2] + p1[2]) * (p1[3] - p0[3])
+            y += 0.5 * (p0[3] + p1[3]) * (p1[1] - p0[1])
+            z += 0.5 * (p0[1] + p1[1]) * (p1[2] - p0[2])
         end
+        s = e + 2
     end
-    return area
+    return SVector(x, y, z)
 end
 
 """
@@ -38,7 +39,7 @@ cross product of the first two segments that have length, and OUT when
 there are fewer than two — so the collapsed head of a dash or of a
 `ShowPassingFlash` window reads what the piece cut off by itself reads.
 """
-function unit_normal_of(m::VMobject)
+function unit_normal_of(@nospecialize(m::VMobject))
     get_num_points(m) < 3 && return Point3f(0, 0, 1)
     av = vector_area(m)
     a = norm(av)
@@ -73,75 +74,103 @@ Per-point joint angles (get_joint_angles, v_mobject.py:1174): how much the
 path's direction turns at each vertex, closing loops. The stroke's geometry
 shader uses them to extend the corners (miter/bevel).
 """
-function joint_angles_of(m::VMobject, normal::Point3f)
+joint_angles_of(@nospecialize(m::VMobject), normal::Point3f) =
+    _joint_angles!(zeros(Float32, get_num_points(m)), m, normal)
+
+"[`joint_angles_of`](@ref) written into `ang`, one entry per point."
+function _joint_angles!(ang::AbstractVector{Float32}, @nospecialize(m::VMobject), normal::Point3f)
     n = get_num_points(m)
-    ang = zeros(Float32, n)
-    n < 3 && return ang
-
-    # rotate the points so the normal lands on +z (like numpy: p @ R)
-    pts = if normal ≈ Point3f(0, 0, 1)
-        [SVector{3,Float64}(p) for p in m.points]
-    else
-        axis = SVector{3,Float64}(-normal[2], normal[1], 0)  # OUT × normal
-        R = if norm(axis) < 1e-8
-            SMatrix{3,3,Float64}(1, 0, 0, 0, -1, 0, 0, 0, -1)  # normal = −OUT
-        else
-            # The UNCHECKED door — a degenerate normal is NaN here and the
-            # rendered bytes depend on it flowing through unchanged.
-            Janim._rotation_matrix_unchecked(
-                acos(clamp(Float64(normal[3]), -1, 1)), axis)
-        end
-        [R' * SVector{3,Float64}(p) for p in m.points]
-    end
-
-    cero = zero(SVector{3,Float64})
-    v_in = fill(cero, n)
-    v_out = fill(cero, n)
-    for k in 1:(n-1)÷2
-        a0h = pts[2k] - pts[2k-1]
-        ha1 = pts[2k+1] - pts[2k]
-        v_in[2k] = a0h; v_in[2k+1] = ha1
-        v_out[2k-1] = a0h; v_out[2k] = ha1
-    end
-
+    n < 3 && return fill!(ang, 0f0)
     ends = get_subpath_end_indices(m)
-    starts = [1; ends[1:end-1] .+ 2]
-    for (s, e) in zip(starts, ends)
-        s == e && continue
-        if m.points[s] == m.points[e]        # closed subpath: join the ends
-            v_in[s] = v_out[e-1]
-            v_out[e] = v_in[s+1]
-        else                                 # open: no turn at the endpoints
-            v_in[s] = v_out[s]
-            v_out[e] = v_in[e]
-        end
+    # rotate the points so the normal lands on +z (like numpy: p @ R)
+    normal ≈ Point3f(0, 0, 1) && return _turns!(ang, m.points, ends, nothing)
+    axis = SVector{3,Float64}(-normal[2], normal[1], 0)  # OUT × normal
+    R = if norm(axis) < 1e-8
+        SMatrix{3,3,Float64}(1, 0, 0, 0, -1, 0, 0, 0, -1)  # normal = −OUT
+    else
+        # The UNCHECKED door — a degenerate normal is NaN here and the
+        # rendered bytes depend on it flowing through unchanged.
+        Janim._rotation_matrix_unchecked(
+            acos(clamp(Float64(normal[3]), -1, 1)), axis)
     end
+    return _turns!(ang, m.points, ends, R)
+end
 
-    # A side of zero length has no direction, and atan(0, 0) = 0 used to turn
-    # it into a turn that is not there. `pointwise_become_partial!` keeps the
-    # point count and collapses every curve past the visible end onto that end
-    # (and, with a > 0, every curve before the start onto the start): the
-    # visible end met a (0, 0) vector, its angle became minus the incoming
-    # direction, and the stroke grew a corner there, the spike at the tip of a
-    # thick stroke while `ShowCreation` draws it. Only anchors are read (a
-    # curve's two ends); a path with no zero side at an anchor, the common case,
-    # keeps the vectors it always had. Compared in the plane of the angle, with
-    # a tolerance far below any visible length (1e-9 units).
-    if any(i -> _no_length(v_out[i]) || _no_length(v_in[i]), 1:2:n)
-        _vectors_past_zero_segments!(v_in, v_out, pts, m.points, ends)
-        for i in 1:n
-            o = v_out[i]
-            ι = v_in[i]
-            _no_length(o) && (v_out[i] = ι)
-            _no_length(ι) && (v_in[i] = o)
+"A point in the frame where the normal is +z; the angles read its x and y."
+_upright(::Nothing, p) = SVector{3,Float64}(p)
+_upright(R, p) = R' * SVector{3,Float64}(p)
+
+"The turn from one direction to another, in (−π, π]."
+function _turn(from::Float64, to::Float64)
+    d = to - from
+    d < -π && (d += 2π)
+    d > π && (d -= 2π)
+    return Float32(d)
+end
+
+"""
+The turn at every point: the direction of the segment that leaves it less the
+direction of the one that arrives, a closed subpath going round, an open one
+not turning at its two ends. One walk over the segments and one `atan` each,
+with no list built. A segment with no length has no direction: then the whole
+path is done by [`_turns_past_zeros!`](@ref).
+"""
+function _turns!(ang::AbstractVector{Float32}, p::Vector{Point3f}, ends::Vector{Int}, R)
+    n = length(p)
+    s = 1
+    for e in ends
+        s < e || return _turns_past_zeros!(ang, p, ends, R)      # a subpath of one point
+        here = _upright(R, p[s])
+        leaving = arriving = 0.0                                 # at `s`, and at the point the walk is on
+        for j in s:e-1
+            next = _upright(R, p[j+1])
+            v = next - here
+            _no_length(v) && return _turns_past_zeros!(ang, p, ends, R)
+            θ = atan(v[2], v[1])
+            j == s ? (leaving = θ) : (ang[j] = _turn(arriving, θ))
+            arriving = θ
+            here = next
         end
+        closed = p[s] == p[e]
+        ang[s] = _turn(closed ? arriving : leaving, leaving)
+        ang[e] = _turn(arriving, closed ? leaving : arriving)
+        if e < n                             # the pinned handle between two subpaths: nothing reads its angle
+            v = _upright(R, p[e+2]) - _upright(R, p[e+1])
+            ang[e+1] = _turn(0.0, atan(v[2], v[1]))
+        end
+        s = e + 2
     end
+    return ang
+end
 
+"""
+[`_turns!`](@ref) for a path where some segment has no length.
+
+A side of zero length has no direction, and atan(0, 0) = 0 used to turn it
+into a turn that is not there. `pointwise_become_partial!` keeps the point
+count and collapses every curve past the visible end onto that end (and, with
+a > 0, every curve before the start onto the start): the visible end met a
+(0, 0) vector, its angle became minus the incoming direction, and the stroke
+grew a corner there, the spike at the tip of a thick stroke while
+`ShowCreation` draws it. Such a side takes a direction from its neighbours
+(`_vectors_past_zero_segments!`), or the other side's. Lengths are compared in
+the plane of the angle, with a tolerance far below any visible one (1e-9
+units).
+"""
+function _turns_past_zeros!(ang::AbstractVector{Float32}, p::Vector{Point3f}, ends::Vector{Int}, R)
+    n = length(p)
+    pts = [_upright(R, q) for q in p]
+    v_in = fill(zero(SVector{3,Float64}), n)
+    v_out = copy(v_in)
+    _vectors_past_zero_segments!(v_in, v_out, pts, p, ends)
     for i in 1:n
-        d = atan(v_out[i][2], v_out[i][1]) - atan(v_in[i][2], v_in[i][1])
-        d < -π && (d += 2π)
-        d > π && (d -= 2π)
-        ang[i] = Float32(d)
+        o = v_out[i]
+        ι = v_in[i]
+        _no_length(o) && (v_out[i] = ι)
+        _no_length(ι) && (v_in[i] = o)
+    end
+    for i in 1:n
+        ang[i] = _turn(atan(v_in[i][2], v_in[i][1]), atan(v_out[i][2], v_out[i][1]))
     end
     return ang
 end
@@ -216,55 +245,138 @@ function _vectors_past_zero_segments!(v_in, v_out, pts, original, ends)
 end
 
 """
-Per-vertex data expanded into triples (0,1,2, 2,3,4, …) — get_outer_vert_indices.
+Whether the stroke of `m` draws nothing whatever its joints say: the two guards
+of `stroke.wgsl` (every width zero, or every stroke alpha zero) hold for every
+curve. Every glyph, `Dot` and `Arrow` is born this way. Janim.py's
+`stroke_collapses`.
+"""
+stroke_collapses(@nospecialize(m::VMobject)) =
+    all(iszero, m.stroke_width) || all(c -> iszero(c[4]), m.stroke_rgba)
+
+"""
+Expanded vertices, one array per attribute, in the order of the vertex arena's
+buffers (records.jl): the runs' members are written here one after another and
+go up from here. It keeps its size from one use to the next.
+"""
+struct ExpandedRows
+    point::Vector{Point3f}
+    fill_rgba::Vector{Vec4f}
+    stroke_rgba::Vector{Vec4f}
+    stroke_width::Vector{Float32}
+    joint_angle::Vector{Float32}
+    base_normal::Vector{Point3f}
+    grad_uv::Vector{Vec2f}            # a gradient run's only
+    grad_uv_base::Vector{Vec2f}
+end
+ExpandedRows() = ExpandedRows(Point3f[], Vec4f[], Vec4f[], Float32[], Float32[], Point3f[], Vec2f[], Vec2f[])
+
+"Room for `n` vertices; `graded`, in the gradient's arrays too."
+function _reserve!(rows::ExpandedRows, n::Int, graded::Bool)
+    grow(v) = length(v) < n && resize!(v, n)
+    foreach(grow, (rows.point, rows.fill_rgba, rows.stroke_rgba, rows.stroke_width, rows.joint_angle, rows.base_normal))
+    graded && foreach(grow, (rows.grad_uv, rows.grad_uv_base))
+    return rows
+end
+
+"The points of `n` curves (`src[1:2n+1]`) as triples 1,2,3, 3,4,5, … after `dst[at]`."
+function _triples!(dst::Vector{T}, at::Int, src::Vector{T}, n::Int) where {T}
+    checkbounds(src, 1:2n+1)
+    checkbounds(dst, at+1:at+3n)
+    @inbounds for k in 1:n
+        dst[at+3k-2] = src[2k-1]
+        dst[at+3k-1] = src[2k]
+        dst[at+3k] = src[2k+1]
+    end
+    return dst
+end
+
+"""
+    _expand!(rows, at, m, grad) → vertices written
+
+Per-vertex data expanded into triples (0,1,2, 2,3,4, …) — get_outer_vert_indices —
+into `rows`, after its first `at` vertices. A pure function of the rows of `m`
+and of `grad`: members of a run can be written by several threads at once.
+
 With `grad` (an ACTIVE FillGradient) it also expands the per-point gradient uv
 plus the uv of each subpath's fan base — the base is points[s], so its uv is
 uv[s]: pure data plumbing, nothing is evaluated at render time.
 """
-function expanded_data(m::VMobject; grad::Union{Nothing,FillGradient} = nothing)
-    nc = get_num_curves(m)
+function _expand!(rows::ExpandedRows, at::Int, @nospecialize(m::VMobject), grad::Union{Nothing,FillGradient})
+    n = get_num_curves(m)
+    n == 0 && return 0
+    _triples!(rows.point, at, m.points, n)
+    _triples!(rows.fill_rgba, at, m.fill_rgba, n)
+    _triples!(rows.stroke_rgba, at, m.stroke_rgba, n)
+    _triples!(rows.stroke_width, at, m.stroke_width, n)
     normal = unit_normal_of(m)
-    joints = joint_angles_of(m, normal)
+    _expand_joints!(rows.joint_angle, at, m, normal, n)
     # PER-SUBPATH fan base point (a deliberate divergence from manimgl, which
     # uses the global points[0] — v_mobject.py:1341). Winding is invariant to
     # the base, but with a global base one subpath's fans sweep across the
     # others and the ±α cancellation in float16 accumulates visible error
     # (formulas rendered with interiors at 55% and streaks). A local base
-    # means local fans, which means zero cross overlap.
-    bases = Vector{Point3f}(undef, get_num_points(m))
-    uv_bases = grad === nothing ? nothing :
-               Vector{Vec2f}(undef, get_num_points(m))
-    if has_points(m)
-        ends = get_subpath_end_indices(m)
-        s = 1
-        for e in ends
-            bases[s:min(e + 1, length(bases))] .= Ref(m.points[s])
-            uv_bases === nothing ||
-                (uv_bases[s:min(e + 1, length(uv_bases))] .= Ref(grad.uv[s]))
-            s = e + 2
+    # means local fans, which means zero cross overlap. The base goes with the
+    # two anchors of each curve and the normal with its handle.
+    ends = get_subpath_end_indices(m)
+    _expand_bases!(rows.base_normal, at, m.points, ends, n)
+    for k in 1:n
+        rows.base_normal[at+3k-1] = normal
+    end
+    if grad !== nothing
+        _triples!(rows.grad_uv, at, grad.uv, n)
+        _expand_bases!(rows.grad_uv_base, at, grad.uv, ends, n)
+        for k in 1:n
+            rows.grad_uv_base[at+3k-1] = rows.grad_uv_base[at+3k-2]
         end
     end
-    ovi = [2k - 2 + j for k in 1:nc for j in 0:2]   # 0-based
-    ex = (i -> i + 1).(ovi)                          # 1-based
-    (
-        point = m.points[ex],
-        stroke_rgba = m.stroke_rgba[ex],
-        stroke_width = m.stroke_width[ex],
-        joint_angle = joints[ex],
-        fill_rgba = m.fill_rgba[ex],
-        base_normal = [iszero((i - 1) % 2) ? bases[i] : normal for i in ex],
-        grad_uv = grad === nothing ? nothing : grad.uv[ex],
-        grad_uv_base = uv_bases === nothing ? nothing : uv_bases[ex],
-        n = length(ex),
-    )
+    return 3n
+end
+
+"""
+The joint angles of `n` curves as triples. A stroke that draws nothing gets
+zeros: its shader returns before reading them, and if it comes to be seen its
+rows change and it is expanded again.
+"""
+function _expand_joints!(dst::Vector{Float32}, at::Int, @nospecialize(m::VMobject), normal::Point3f, n::Int)
+    stroke_collapses(m) && return fill!(view(dst, at+1:at+3n), 0f0)
+    _joint_angles!(view(dst, at+1:at+2n+1), m, normal)       # one per point…
+    for k in n:-1:1                                          # …and spread where they lie, from the last curve back
+        a, h, b = dst[at+2k-1], dst[at+2k], dst[at+2k+1]
+        dst[at+3k-2], dst[at+3k-1], dst[at+3k] = a, h, b
+    end
+    return dst
+end
+
+"The first entry of its subpath, `src[s]`, at the two anchors of every curve; the handles are left alone."
+function _expand_bases!(dst::Vector{T}, at::Int, src::Vector{T}, ends::Vector{Int}, n::Int) where {T}
+    s = 1
+    for e in ends
+        for i in s:2:e                       # anchor i starts curve (i + 1) ÷ 2 and ends the one before
+            k = (i + 1) ÷ 2
+            k <= n && (dst[at+3k-2] = src[s])
+            1 < k <= n + 1 && (dst[at+3k-3] = src[s])
+        end
+        s = e + 2
+    end
+    return dst
+end
+
+"The expanded vertices of one member as a NamedTuple of arrays of their own (`grad_uv` and `grad_uv_base`: `nothing` without `grad`)."
+function expanded_data(@nospecialize(m::VMobject); grad::Union{Nothing,FillGradient} = nothing)
+    n = 3 * get_num_curves(m)
+    rows = _reserve!(ExpandedRows(), n, grad !== nothing)
+    _expand!(rows, 0, m, grad)
+    return (; rows.point, rows.stroke_rgba, rows.stroke_width, rows.joint_angle, rows.fill_rgba, rows.base_normal,
+            grad_uv = grad === nothing ? nothing : rows.grad_uv,
+            grad_uv_base = grad === nothing ? nothing : rows.grad_uv_base, n)
 end
 
 # ═══════════════════════════════════════════════════════════════════════
 # The renderer remembers
 # ═══════════════════════════════════════════════════════════════════════
 #
-# A draw that created, filled and destroyed its buffers, rebuilt
-# `expanded_data` for every mobject every frame and located every uniform by
+# A draw that created, filled and destroyed its buffers, expanded every
+# mobject again every frame and located every uniform by
 # NAME would spend most of its time in that churn (95 % of the fill's `_draw!`
 # and 96 % of the stroke's, measured with 3000 loose members). So the renderer
 # keeps records instead; what stays per draw is the passes themselves —
@@ -275,11 +387,11 @@ end
 # a Dict on mutable structs hashes objectid and compares with ===. It
 # invalidates by COMPARISON, never by hooks: every VMobject's SOURCE rows —
 # points, stroke_rgba, fill_rgba, stroke_width — are mirrored and memcmp'd
-# once per pass, and since `expanded_data` is a pure function of those rows
+# once per pass, and since `_expand!` is a pure function of those rows
 # and the gradient, unchanged rows mean nothing to expand and nothing to
-# upload. A run keeps its expanded SoA arrays in persistent buffers: a member
-# whose rows differ is re-expanded and its range uploaded; a run whose
-# members, gradient or curve counts changed is rebuilt whole. Meshes and
+# upload. A run keeps its expanded SoA arrays in persistent buffers: the
+# members whose rows differ are re-expanded and their ranges uploaded; a run
+# whose members, gradient or curve counts changed is rebuilt whole. Meshes and
 # clouds keep one buffer per array and re-upload the array whose mirror
 # differs. Records and mirrors not drawn for a while are swept, because the
 # keys pin the mobjects.
@@ -320,22 +432,6 @@ const _DRAW_RUNS = Ref(0)      # runs submitted (a run of one counts)
 const _DRAW_CALLS = Ref(0)     # draws issued by the passes (the composite quad is not one)
 
 _batch_key(m::VMobject) = (m.joint_type, m.fixed_in_frame, m.shading, m.depth_test, m.stroke_behind)
-
-function _concat_expanded(datas)
-    length(datas) == 1 && return datas[1]
-    cat(f) = reduce(vcat, [getfield(d, f) for d in datas])
-    return (
-        point = cat(:point),
-        stroke_rgba = cat(:stroke_rgba),
-        stroke_width = cat(:stroke_width),
-        joint_angle = cat(:joint_angle),
-        fill_rgba = cat(:fill_rgba),
-        base_normal = cat(:base_normal),
-        grad_uv = nothing,             # a gradient fill is always a run of one
-        grad_uv_base = nothing,
-        n = sum(d.n for d in datas),
-    )
-end
 
 function _same_members(a::Vector{VMobject}, b::Vector{VMobject})
     length(a) == length(b) || return false

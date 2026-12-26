@@ -74,6 +74,14 @@ Measured speed-up where it does apply: 2.1× with 4 encoders.
 - **A particle cloud is one draw call.** [`DotCloud`](@ref) holds many points
   in one mobject, which is how a million particles stay tractable; a million
   individual `Dot`s would not.
+- **A shape that moves is cheap; a shape on stage is what counts.** A frame
+  sends the GPU only the shapes that changed since the last one, all of them
+  together: about 1 µs for a square. A 720p frame with 1 000 turning squares
+  takes 7 ms on the integrated GPU of a Ryzen 5 5600G, with 3 000 it takes 20,
+  in a group or loose, and with those 3 000 still, 16: that is the draws, two
+  or three per shape. From some 500 shapes that change at once the work is shared
+  among Julia's threads (`julia -t 4`); the frames are the same with any
+  number of them.
 - **The bounding box is cached** with a dirty flag, and shift/scale/stretch
   update it in place rather than invalidating it. `rotate!` does invalidate it.
 - **`get_family` is cached** and invalidated upwards through the parents.

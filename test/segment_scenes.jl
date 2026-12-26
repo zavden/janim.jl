@@ -29,15 +29,15 @@ function _springing!(m, x0)
     end)
 end
 
-"No composition: 200 shapes of one group that all move, parallel updaters, text drawn and morphed, the camera, a wait."
+"No composition: 600 shapes of one group that all move (enough for the renderer to use its threads), parallel updaters, text drawn and morphed, the camera, a wait."
 function construct(scene)
     _log_frames(scene)
     crowd = VGroup((begin
-        s = Square(side_length = 0.22)
+        s = Square(side_length = 0.12)
         set_fill!(s; color = isodd(k) ? BLUE : TEAL, opacity = 0.8)
         set_stroke!(s; color = WHITE, width = 2)
-        move_to!(s, Point3f(-6 + 0.63 * (k % 20), -3.4 + 0.5 * (k ÷ 20), 0))
-    end for k in 0:199)...)
+        move_to!(s, Point3f(-6 + 0.41 * (k % 30), -3.4 + 0.25 * (k ÷ 30), 0))
+    end for k in 0:599)...)
     add!(scene, crowd)
     add_updater!(crowd, (m, dt) -> (for (k, s) in enumerate(m.submobjects); rotate!(s, dt * (1 + k % 3)); end))
     weight = _springing!(set_fill!(Circle(radius = 0.3); color = RED, opacity = 1), 4.0)

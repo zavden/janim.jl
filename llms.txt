@@ -761,6 +761,12 @@ a helper `f(x)` is indistinguishable from a scene by signature.
   `turn_animation_into_updater(anim; cycle)` runs it as an updater.
 - Updater + SciML integrator: keep the integrator outside and put `dt > 0 &&`
   before step! (registration calls with dt=0).
+- Many live shapes: a frame sends the GPU only the shapes that changed (1 000
+  turning squares: 7 ms at 720p on an integrated GPU). With `julia -t 4` the
+  engine shares that work among its threads, and so are updaters added with
+  `parallel = true` (they may touch only their own mobject); the frames are
+  the same with any number of threads. Past a few thousand, draw ONE mobject:
+  a DotCloud, a VMobject with many subpaths.
 - Freeze an updater (Ref{Bool}) before a FadeOut of its mobject: one that
   rebuilds from empty or restyles (and an always_redraw) undoes the fade
   every frame, and one that only moves keeps moving while it fades. The

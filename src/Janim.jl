@@ -518,20 +518,16 @@ let ok = 0, tried = 0
     # can be a method — real dispatch, and worth it. The bill it quietly runs
     # up is here: anything taking a VMobject is compiled once PER SHAPE, so a
     # scene with a Square pays again for what the Circle already compiled.
-    # `expanded_data` and its two helpers are the whole per-shape surface —
-    # the records and the passes take the expanded NamedTuple, whose type is
-    # the same for every shape.
+    # What a frame does to every member (`_sync_mirror!`, `_expand!` and what
+    # they call) says `@nospecialize` and is compiled once; these two are left.
     for tag in (:Circle, :Square, :Rectangle, :Line, :Arrow, :Dot, :Polygon,
                 :RegularPolygon, :Triangle, :Ellipse, :Arc, :ArcBetweenPoints,
                 :Annulus, :AnnularSector, :Sector, :RoundedRectangle, :Star,
                 :Elbow, :Angle, :VGroup, :Tex, :TextMobject, :SVGMobject,
                 :TracedPath, :Matrix, :Table)
         V = VMobject{tag}
-        add(expanded_data, (V,))
         add(_draw_family, (V,))          # what _draw_list! walks
         add(active_fill_gradient, (V,))
-        add(Core.kwcall,
-            (NamedTuple{(:grad,),Tuple{Nothing}}, typeof(expanded_data), V))
     end
 
     # The walk and the records take the camera's uniform bundle, whose type
@@ -541,6 +537,8 @@ let ok = 0, tried = 0
     let C = typeof(camera_uniforms(Camera(); flip_y = false))
         add(_draw_list!, (GPURenderVM, Vector{Mobject}, C))
         add(_run_record!, (GPURenderVM, Vector{VMobject}, Nothing))
+        add(_stage_changed!, (GPURenderVM, GPURunRecord, Vector{VMobject}))
+        add(_stage_member!, (ExpandedRows, Int, VMobject, Int, Vector{Float32}, Nothing))
         add(_build_record, (GPURenderVM, Vector{VMobject}, Nothing, Vector{Int}))
         add(_draw_family, (Group,))
         add(get_family, (Group,))

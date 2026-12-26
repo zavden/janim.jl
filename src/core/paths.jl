@@ -158,7 +158,7 @@ An exact port of GL (vectorized_mobject.py:784): an anchor ends a subpath when
 the handle after it is pinned on top of it (EXACT equality — they are bit-for-
 bit copies) and the anchor that follows is genuinely different (atol 1e-4).
 """
-function get_subpath_end_indices(m::VMobject)
+function get_subpath_end_indices(@nospecialize(m::VMobject))
     if m.subpath_end_indices === nothing
         m.subpath_end_indices = _subpath_end_indices(m.points)
     end
