@@ -60,6 +60,7 @@ include("core/image.jl")         # ImageMobject / TexturedSurface
 include("core/model.jl")         # ThreeDModel (OBJ → Group of meshes)
 include("core/dots.jl")          # DotCloud / TrueDot / GlowDots
 include("core/fields.jl")        # VectorField / StreamLines
+include("core/tracks.jl")        # Track: a value that passes through its keys
 include("core/composed.jl")      # mobjects composed of mobjects (course 4.1.3)
 include("core/probability.jl")   # SampleSpace
 include("core/polylabel.jl")     # polylabel and LabeledPolygram
@@ -388,7 +389,7 @@ export Animation, Transform, ShowCreation, Create, FadeIn, FadeOut,
     # emphasis
     Indicate, Flash, Circumscribe, FocusOn, Wiggle, SurroundingRectangle,
     # trackers and the numbers they drive
-    ValueTracker, ComplexValueTracker, get_value, set_value!, increment_value!, Group,
+    ValueTracker, ComplexValueTracker, get_value, set_value!, increment_value!, Track, Group,
     DecimalNumber, IntegerMobject, set_number!, always_redraw,
     ChangingDecimal, ChangeDecimalToValue, CountInFrom,
     # the camera as an animatable mobject
