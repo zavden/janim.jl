@@ -725,6 +725,8 @@ function _decimal_glyphs(txt::AbstractString, unit, size::Real, color; glyph_kw.
     glyphs = copy(u.submobjects)
     remove!(u, glyphs...)
     add!(g, glyphs...)
+    # `span` answers for the digits; the unit's glyphs follow them
+    g.typeset = _Typeset(String(txt), :text, String[], String[], nothing, length(g.submobjects))
     move_to!(g, ORIGIN)
     return g
 end
