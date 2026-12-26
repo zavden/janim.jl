@@ -262,7 +262,7 @@ function align_points!(m1::VMobject, m2::VMobject)
         # triangles whose AA stops cancelling halfway through a morph — the
         # winding fill streaks seen in Tex→Tex. A single point retraces
         # nothing.
-        centre = sum(list[1]) / length(list[1])
+        centre = ordered_sum(list[1]) / length(list[1])
         return fill(centre, 3)
     end
 

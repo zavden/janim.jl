@@ -36,6 +36,7 @@ include("core/colorspace.jl")       # the exact IEC sRGB transfer pair
 include("core/palette.jl")          # both engines' palettes, GL where they differ
 include("core/palette_catalogs.jl") # GENERATED: ManimCE + CE's six catalogues
 include("core/algebra.jl")
+include("core/reductions.jl")       # ordered_sum: the same last bit on every CPU
 include("core/mobject.jl")
 include("core/interpolable.jl")  # the contract every animation hangs from
 include("core/bbox.jl")
